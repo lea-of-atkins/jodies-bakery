@@ -44,6 +44,29 @@ GITIGNORE_ENTRIES = [
 ]
 
 
+def format_macros(raw_macros: str) -> str:
+    """Ensure Protein, Carbohydrates, and Fat are spelled out in full without abbreviations."""
+    text = re.sub(r"\s+", " ", (raw_macros or "").strip())
+    if not text:
+        return ""
+    text = re.sub(r"\b(\d+(?:\.\d+)?\s*g)\s+P\b", r"\1 Protein", text)
+    text = re.sub(r"\b(\d+(?:\.\d+)?\s*g)\s+C\b", r"\1 Carbohydrates", text)
+    text = re.sub(r"\b(\d+(?:\.\d+)?\s*g)\s+F\b", r"\1 Fat", text)
+    text = re.sub(r"\bCarbs\b", "Carbohydrates", text, flags=re.IGNORECASE)
+    return text
+
+
+def format_price_unit(price: str, unit_note: str) -> str:
+    """Format price and pack/unit note cleanly with consistent spacing."""
+    p = re.sub(r"\s+", " ", (price or "").strip())
+    u = re.sub(r"\s+", " ", (unit_note or "").strip())
+    if not u:
+        return p
+    if u.startswith("/"):
+        return f"{p} {u}"
+    return f"{p} • {u}"
+
+
 def ensure_gitignore() -> None:
     """Keep local build/print/raw artifacts out of Git automatically."""
     existing = GITIGNORE_PATH.read_text(encoding="utf-8") if GITIGNORE_PATH.exists() else ""
@@ -185,16 +208,12 @@ def render_card(row: dict) -> str:
     unit_note = html.escape(row.get("Unit_Note", "").strip())
     badge = html.escape(row.get("Badge", "").strip())
     description = html.escape(row.get("Description", "").strip())
-    macros = html.escape(row.get("Macros", "").strip())
+    macros = html.escape(format_macros(row.get("Macros", "")))
     icon = html.escape(row.get("Icon", "fa-bread-slice").strip() or "fa-bread-slice")
     photo_stem = Path(row.get("Photo", "").strip()).stem
     tags = [html.escape(t.strip()) for t in row.get("Tags", "").split(",") if t.strip()]
 
-    unit_html = (
-        f' <span class="text-xs text-earthCharcoal/60 font-normal">{unit_note}</span>'
-        if unit_note
-        else ""
-    )
+    price_display = html.escape(format_price_unit(price, unit_note))
     badge_html = (
         f'<span class="absolute top-3 right-3 bg-terracotta text-white text-xs px-3 py-1 rounded-full font-medium">{badge}</span>'
         if badge
@@ -229,7 +248,7 @@ def render_card(row: dict) -> str:
                         </div>
                         <div class="flex justify-between items-start mb-2">
                             <h3 class="font-serif text-xl font-bold text-earthCharcoal">{name}</h3>
-                            <span class="font-bold text-terracotta text-lg">{price}{unit_html}</span>
+                            <span class="font-bold text-terracotta text-base">{price_display}</span>
                         </div>
                         <p class="text-earthCharcoal/75 text-sm leading-relaxed mb-3">
                             {description}
@@ -256,7 +275,7 @@ def draw_slip(
     h: float,
     rows: list[dict],
 ) -> None:
-    """Draw a wide 3-up A4 (210x99mm) With Compliments + 2-column Order slip with larger text and QR code."""
+    """Draw a clean, consistent 3-up A4 (210x99mm) With Compliments + 2-column Order slip."""
     pad = 4.5 * mm
     qr_file = ensure_qr_code()
 
@@ -298,14 +317,14 @@ def draw_slip(
     c.setLineWidth(0.6)
     c.line(x + pad, divider_y, x + w - pad, divider_y)
 
-    # 2-column item layout
+    # 2-column item layout with consistent spacing
     qr_size = 21 * mm
     col_gap = 6 * mm
     usable_w = w - 2 * pad
     col_w = (usable_w - col_gap) / 2
     col_xs = [x + pad, x + pad + col_w + col_gap]
 
-    list_top_y = divider_y - 4.2 * mm
+    list_top_y = divider_y - 4.5 * mm
     bottom_limit = y + pad + 1.5 * mm
     mid_idx = (len(rows) + 1) // 2
     columns = [rows[:mid_idx], rows[mid_idx:]]
@@ -313,27 +332,28 @@ def draw_slip(
     for col_idx, col_rows in enumerate(columns):
         col_x = col_xs[col_idx]
         curr_y = list_top_y
-
-        # On the right column, leave room at bottom-right for the larger QR code
         col_bottom = (y + pad + qr_size + 1.5 * mm) if col_idx == 1 else bottom_limit
 
         for row in col_rows:
             if curr_y < col_bottom + 4 * mm:
                 break
 
-            name = row.get("Name", "").strip()
-            price = row.get("Price", "").strip()
-            unit_note = row.get("Unit_Note", "").strip()
-            ingredients = row.get("Ingredients", "").strip() or row.get("Tags", "").strip()
-            macros = row.get("Macros", "").strip()
+            name = re.sub(r"\s+", " ", row.get("Name", "").strip())
+            price_str = format_price_unit(row.get("Price", ""), row.get("Unit_Note", ""))
+            ingredients = re.sub(
+                r"\s+",
+                " ",
+                (row.get("Ingredients", "").strip() or row.get("Tags", "").strip()),
+            )
+            macros = format_macros(row.get("Macros", ""))
             photo_stem = Path(row.get("Photo", "").strip()).stem
             thumb_path = THUMB_DIR / f"{photo_stem}.jpg"
 
-            # Tick box
+            # Tick box aligned cleanly with item title
             box_size = 3.0 * mm
             c.setStrokeColor(colors.black)
             c.setLineWidth(0.8)
-            c.rect(col_x, curr_y - (box_size * 0.2), box_size, box_size, stroke=1, fill=0)
+            c.rect(col_x, curr_y - (box_size * 0.15), box_size, box_size, stroke=1, fill=0)
 
             text_x = col_x + box_size + 1.6 * mm
             if photo_stem and thumb_path.exists():
@@ -341,36 +361,49 @@ def draw_slip(
                 if not gs_thumb.exists() or gs_thumb.stat().st_mtime < thumb_path.stat().st_mtime:
                     with Image.open(thumb_path) as im:
                         im.convert("L").save(gs_thumb, "JPEG", quality=85)
-                c.drawImage(str(gs_thumb), text_x, curr_y - 2.4 * mm, width=5.5 * mm, height=5.5 * mm)
+                c.drawImage(str(gs_thumb), text_x, curr_y - 2.3 * mm, width=5.5 * mm, height=5.5 * mm)
                 text_x += 6.8 * mm
 
-            price_str = f"{price}{unit_note}".strip()
-            c.setFont("Helvetica-Bold", 8.5)
+            # Item title + clean price/pack note on the left, Qty aligned to right edge of column
+            qty_label = "Qty: ___"
+            c.setFont("Helvetica", 7.4)
+            qty_w = c.stringWidth(qty_label, "Helvetica", 7.4) + 2.0 * mm
+            title_max_w = (col_x + col_w) - text_x - qty_w
+
+            c.setFont("Helvetica-Bold", 8.4)
             c.setFillColor(colors.black)
-            c.drawString(text_x, curr_y, f"{name} ({price_str})")
+            title_text = f"{name} ({price_str})"
+            title_lines = simpleSplit(title_text, "Helvetica-Bold", 8.4, title_max_w)
+            c.drawString(text_x, curr_y, title_lines[0] if title_lines else title_text)
 
-            c.setFont("Helvetica", 7.5)
-            c.drawRightString(col_x + col_w, curr_y, "Qty: ___")
+            c.setFont("Helvetica", 7.4)
+            c.drawRightString(col_x + col_w, curr_y, qty_label)
 
-            # Ingredients (wrapped cleanly within column)
-            max_text_w = (col_x + col_w) - text_x - 1.5 * mm
-            c.setFont("Helvetica", 6.6)
-            c.setFillColor(colors.HexColor("#444444"))
-            ing_lines = simpleSplit(ingredients, "Helvetica", 6.6, max_text_w)
-            line_y = curr_y - 2.9 * mm
-            for line in ing_lines[:2]:
-                c.drawString(text_x, line_y, line)
+            line_y = curr_y - 2.8 * mm
+            if len(title_lines) > 1:
+                c.setFont("Helvetica-Bold", 8.0)
+                c.drawString(text_x, line_y, title_lines[1])
                 line_y -= 2.5 * mm
 
-            if macros:
-                c.setFont("Helvetica-BoldOblique", 6.4)
-                c.setFillColor(colors.HexColor("#222222"))
-                macro_lines = simpleSplit(macros, "Helvetica-BoldOblique", 6.4, max_text_w)
-                for mline in macro_lines[:1]:
-                    c.drawString(text_x, line_y, mline)
-                    line_y -= 2.5 * mm
+            # Wrapped ingredients
+            max_text_w = (col_x + col_w) - text_x - 1.0 * mm
+            c.setFont("Helvetica", 6.5)
+            c.setFillColor(colors.HexColor("#444444"))
+            ing_lines = simpleSplit(ingredients, "Helvetica", 6.5, max_text_w)
+            for line in ing_lines[:2]:
+                c.drawString(text_x, line_y, line)
+                line_y -= 2.4 * mm
 
-            curr_y = line_y - 1.8 * mm
+            # Full macronutrients from spreadsheet
+            if macros:
+                c.setFont("Helvetica-BoldOblique", 6.3)
+                c.setFillColor(colors.HexColor("#222222"))
+                macro_lines = simpleSplit(macros, "Helvetica-BoldOblique", 6.3, max_text_w)
+                for mline in macro_lines[:2]:
+                    c.drawString(text_x, line_y, mline)
+                    line_y -= 2.4 * mm
+
+            curr_y = line_y - 2.0 * mm
 
     # Bottom-right larger QR code + footer text beside it
     qr_x = x + w - pad - qr_size
@@ -395,14 +428,12 @@ def generate_order_slips_pdf(rows: list[dict]) -> None:
 
     c = canvas.Canvas(str(PDF_PATH), pagesize=A4)
 
-    # Horizontal dashed cut lines
     c.setStrokeColor(colors.HexColor("#CCCCCC"))
     c.setDash(3, 3)
     c.line(0, slip_h, page_w, slip_h)
     c.line(0, slip_h * 2, page_w, slip_h * 2)
     c.setDash()
 
-    # Draw 3 stacked slips (top, middle, bottom) on a single A4 page
     for idx in range(3):
         draw_slip(c, 0, idx * slip_h, page_w, slip_h, rows)
 
