@@ -11,6 +11,7 @@ from PIL import Image, ImageOps
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.units import mm
+from reportlab.lib.utils import simpleSplit
 from reportlab.pdfgen import canvas
 
 # Published Google Sheet CSV URL (File -> Share -> Publish to web -> Menu -> CSV)
@@ -144,6 +145,7 @@ def render_card(row: dict) -> str:
     unit_note = html.escape(row.get("Unit_Note", "").strip())
     badge = html.escape(row.get("Badge", "").strip())
     description = html.escape(row.get("Description", "").strip())
+    macros = html.escape(row.get("Macros", "").strip())
     icon = html.escape(row.get("Icon", "fa-bread-slice").strip() or "fa-bread-slice")
     photo_stem = Path(row.get("Photo", "").strip()).stem
     tags = [html.escape(t.strip()) for t in row.get("Tags", "").split(",") if t.strip()]
@@ -164,6 +166,12 @@ def render_card(row: dict) -> str:
     else:
         media_html = f'<i class="fa-solid {icon} text-5xl text-terracotta/60"></i>'
 
+    macros_html = (
+        f'<p class="text-xs text-sageGreen font-medium mb-4"><i class="fa-solid fa-fire-flame-curved mr-1"></i>{macros}</p>'
+        if macros
+        else ""
+    )
+
     tags_html = "\n                            ".join(
         f'<span class="bg-stoneBg text-earthCharcoal/80 text-xs px-2.5 py-1 rounded-md border border-warmWheat">{tag}</span>'
         for tag in tags
@@ -183,9 +191,10 @@ def render_card(row: dict) -> str:
                             <h3 class="font-serif text-xl font-bold text-earthCharcoal">{name}</h3>
                             <span class="font-bold text-terracotta text-lg">{price}{unit_html}</span>
                         </div>
-                        <p class="text-earthCharcoal/75 text-sm leading-relaxed mb-4">
+                        <p class="text-earthCharcoal/75 text-sm leading-relaxed mb-3">
                             {description}
                         </p>
+                        {macros_html}
                     </div>
                     <div>
                         <div class="flex flex-wrap gap-1.5 mb-6">
@@ -206,24 +215,35 @@ def draw_slip(
     w: float,
     h: float,
     rows: list[dict],
-    slip_index: int,
-    total_slips: int,
 ) -> None:
-    """Draw a greyscale With Compliments + Order slip with dynamic item spacing and QR code."""
+    """Draw a greyscale With Compliments + Order slip with brand emblem, wrapped text, macros, and QR code."""
     pad = 5 * mm
     qr_file = ensure_qr_code()
 
-    bar_h = 7.5 * mm
+    # Header bar
+    bar_h = 8.5 * mm
     c.setFillColor(colors.HexColor("#222222"))
     c.rect(x + pad, y + h - pad - bar_h, w - 2 * pad, bar_h, stroke=0, fill=1)
 
+    # Circular "J" Brand Emblem matching the website
+    emblem_r = 3.0 * mm
+    emblem_cx = x + pad + 4.5 * mm
+    emblem_cy = y + h - pad - (bar_h / 2)
+    c.setFillColor(colors.HexColor("#555555"))
+    c.circle(emblem_cx, emblem_cy, emblem_r, stroke=0, fill=1)
+    c.setFont("Helvetica-Bold", 8.5)
+    c.setFillColor(colors.white)
+    c.drawCentredString(emblem_cx, emblem_cy - 1.1 * mm, "J")
+
+    # Brand Name & Subtitle
     c.setFont("Helvetica-Bold", 9.5)
     c.setFillColor(colors.white)
-    c.drawString(x + pad + 2.5 * mm, y + h - pad - 5.2 * mm, "Jodie's Artisan Hearth")
+    c.drawString(emblem_cx + emblem_r + 2 * mm, y + h - pad - 5.5 * mm, "Jodie's Artisan Hearth")
 
-    c.setFont("Helvetica", 6.8)
-    c.drawRightString(x + w - pad - 2.5 * mm, y + h - pad - 5.2 * mm, "WITH COMPLIMENTS • DUDLEY")
+    c.setFont("Helvetica", 6.5)
+    c.drawRightString(x + w - pad - 2.5 * mm, y + h - pad - 5.5 * mm, "WITH COMPLIMENTS • DUDLEY")
 
+    # Brief With Compliments business introduction
     intro_y = y + h - pad - bar_h - 3.2 * mm
     c.setFont("Helvetica-Oblique", 6.5)
     c.setFillColor(colors.HexColor("#222222"))
@@ -243,29 +263,24 @@ def draw_slip(
     c.setLineWidth(0.6)
     c.line(x + pad, divider_y, x + w - pad, divider_y)
 
+    # Bottom footer & QR zone
     qr_size = 15 * mm
     footer_top_y = y + pad + qr_size + 2 * mm
-    list_top_y = divider_y - 3.5 * mm
-    avail_h = max(list_top_y - footer_top_y, 10 * mm)
-
-    item_count = max(len(rows), 1)
-    row_h = min(10.5 * mm, max(6.5 * mm, avail_h / item_count))
-    compact = row_h < 8.2 * mm
-    thumb_size = 5.2 * mm if compact else 6.5 * mm
-
-    curr_y = list_top_y - (row_h * 0.45)
+    curr_y = divider_y - 4.2 * mm
 
     for row in rows:
-        if curr_y < footer_top_y + (row_h * 0.35):
+        if curr_y < footer_top_y + 5 * mm:
             break
 
         name = row.get("Name", "").strip()
         price = row.get("Price", "").strip()
         unit_note = row.get("Unit_Note", "").strip()
         ingredients = row.get("Ingredients", "").strip() or row.get("Tags", "").strip()
+        macros = row.get("Macros", "").strip()
         photo_stem = Path(row.get("Photo", "").strip()).stem
         thumb_path = THUMB_DIR / f"{photo_stem}.jpg"
 
+        # Tick box
         box_size = 3.0 * mm
         c.setStrokeColor(colors.black)
         c.setLineWidth(0.8)
@@ -280,28 +295,44 @@ def draw_slip(
             c.drawImage(
                 str(gs_thumb),
                 text_x,
-                curr_y - (thumb_size * 0.45),
-                width=thumb_size,
-                height=thumb_size,
+                curr_y - 2.8 * mm,
+                width=6.0 * mm,
+                height=6.0 * mm,
             )
-            text_x += thumb_size + 1.5 * mm
+            text_x += 7.5 * mm
 
+        # Item name, price & unit
         price_str = f"{price}{unit_note}".strip()
-        c.setFont("Helvetica-Bold", 7.6 if compact else 8.2)
+        c.setFont("Helvetica-Bold", 8.0)
         c.setFillColor(colors.black)
         c.drawString(text_x, curr_y, f"{name} ({price_str})")
 
+        # Quantity field
         c.setFont("Helvetica", 7.2)
         c.drawRightString(x + w - pad, curr_y, "Qty: ___")
 
-        c.setFont("Helvetica", 5.8 if compact else 6.2)
+        # Wrapped ingredients (no truncation)
+        max_text_w = (x + w - pad) - text_x - 2 * mm
+        c.setFont("Helvetica", 6.0)
         c.setFillColor(colors.HexColor("#444444"))
-        max_chars = 74 if compact else 64
-        ing_text = (ingredients[: max_chars - 3] + "...") if len(ingredients) > max_chars else ingredients
-        c.drawString(text_x, curr_y - (2.7 * mm if compact else 3.2 * mm), ing_text)
+        ing_lines = simpleSplit(ingredients, "Helvetica", 6.0, max_text_w)
+        line_y = curr_y - 3.0 * mm
+        for line in ing_lines[:2]:
+            c.drawString(text_x, line_y, line)
+            line_y -= 2.6 * mm
 
-        curr_y -= row_h
+        # Optional Macros line
+        if macros:
+            c.setFont("Helvetica-BoldOblique", 5.8)
+            c.setFillColor(colors.HexColor("#222222"))
+            macro_lines = simpleSplit(macros, "Helvetica-BoldOblique", 5.8, max_text_w)
+            for mline in macro_lines[:1]:
+                c.drawString(text_x, line_y, mline)
+                line_y -= 2.6 * mm
 
+        curr_y = line_y - 2.2 * mm
+
+    # Bottom footer + QR code
     c.drawImage(str(qr_file), x + w - pad - qr_size, y + pad, width=qr_size, height=qr_size)
 
     c.setFont("Helvetica-Bold", 7.0)
@@ -311,8 +342,7 @@ def draw_slip(
     c.setFillColor(colors.HexColor("#333333"))
     c.drawString(x + pad, y + pad + 5.5 * mm, "lea-of-atkins.github.io/jodies-bakery")
     c.setFont("Helvetica-Oblique", 6.2)
-    slip_label = f"Slip {slip_index + 1}/{total_slips} • Thank you for supporting local baking!"
-    c.drawString(x + pad, y + pad + 1.5 * mm, slip_label)
+    c.drawString(x + pad, y + pad + 1.5 * mm, "Thank you for supporting local baking!")
 
 
 def generate_order_slips_pdf(rows: list[dict], num_slips: int = 4) -> None:
@@ -344,7 +374,7 @@ def generate_order_slips_pdf(rows: list[dict], num_slips: int = 4) -> None:
             slip_idx = page_idx * 4 + q_idx
             if slip_idx >= num_slips:
                 break
-            draw_slip(c, qx, qy, half_w, half_h, rows, slip_idx, num_slips)
+            draw_slip(c, qx, qy, half_w, half_h, rows)
 
     c.save()
 
