@@ -106,15 +106,6 @@ def ensure_template_updates() -> None:
       header, nav {{
         max-width: 100vw;
       }}
-      header a, header h1, header span, nav a, nav span {{
-        min-width: 0;
-      }}
-      @media (max-width: 639px) {{
-        header h1, header .brand-title, nav .brand-title {{
-          font-size: 1rem !important;
-          line-height: 1.25 !important;
-        }}
-      }}
       header.fixed, nav.fixed {{
         top: 0;
         left: 0;
@@ -403,12 +394,12 @@ def draw_slip(
                 c.drawString(text_x, line_y, title_lines[1])
                 line_y -= 2.5 * mm
 
-            # Wrapped ingredients
+            # Full wrapped ingredients (untruncated)
             max_text_w = (col_x + col_w) - text_x - 1.0 * mm
             c.setFont("Helvetica", 6.5)
             c.setFillColor(colors.HexColor("#444444"))
             ing_lines = simpleSplit(ingredients, "Helvetica", 6.5, max_text_w)
-            for line in ing_lines[:2]:
+            for line in ing_lines:
                 c.drawString(text_x, line_y, line)
                 line_y -= 2.4 * mm
 
@@ -417,7 +408,7 @@ def draw_slip(
                 c.setFont("Helvetica-BoldOblique", 6.3)
                 c.setFillColor(colors.HexColor("#222222"))
                 macro_lines = simpleSplit(macros, "Helvetica-BoldOblique", 6.3, max_text_w)
-                for mline in macro_lines[:2]:
+                for mline in macro_lines:
                     c.drawString(text_x, line_y, mline)
                     line_y -= 2.4 * mm
 
