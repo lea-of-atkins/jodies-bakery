@@ -39,7 +39,6 @@
             font-family: 'Playfair Display', serif;
         }
     </style>
-
     <style>
       /* bakery-mobile-top-fix */
       html {
@@ -47,6 +46,18 @@
       }
       body {
         overflow-x: clip;
+      }
+      header, nav {
+        max-width: 100vw;
+      }
+      header a, header h1, header span, nav a, nav span {
+        min-width: 0;
+      }
+      @media (max-width: 639px) {
+        header h1, header .brand-title, nav .brand-title {
+          font-size: 1rem !important;
+          line-height: 1.25 !important;
+        }
       }
       header.fixed, nav.fixed {
         top: 0;

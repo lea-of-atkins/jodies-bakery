@@ -81,7 +81,7 @@ def ensure_gitignore() -> None:
 
 
 def ensure_template_updates() -> None:
-    """Update brand name to Jodie's Artisan Bakery and prevent mobile top-of-page clipping."""
+    """Update brand name to Jodie's Artisan Bakery and prevent mobile text/top clipping."""
     if not TEMPLATE_PATH.exists():
         return
     content = TEMPLATE_PATH.read_text(encoding="utf-8")
@@ -94,8 +94,7 @@ def ensure_template_updates() -> None:
     )
 
     guard_marker = "/* bakery-mobile-top-fix */"
-    if guard_marker not in updated:
-        fix_style = f"""
+    fix_style = f"""
     <style>
       {guard_marker}
       html {{
@@ -103,6 +102,18 @@ def ensure_template_updates() -> None:
       }}
       body {{
         overflow-x: clip;
+      }}
+      header, nav {{
+        max-width: 100vw;
+      }}
+      header a, header h1, header span, nav a, nav span {{
+        min-width: 0;
+      }}
+      @media (max-width: 639px) {{
+        header h1, header .brand-title, nav .brand-title {{
+          font-size: 1rem !important;
+          line-height: 1.25 !important;
+        }}
       }}
       header.fixed, nav.fixed {{
         top: 0;
@@ -113,8 +124,15 @@ def ensure_template_updates() -> None:
         padding-top: 4.5rem;
       }}
     </style>"""
-        if "</head>" in updated:
-            updated = updated.replace("</head>", f"{fix_style}\n</head>", 1)
+
+    style_block_pattern = re.compile(
+        r"\s*<style>\s*/\* bakery-mobile-top-fix \*/.*?</style>",
+        re.DOTALL,
+    )
+    if style_block_pattern.search(updated):
+        updated = style_block_pattern.sub(fix_style, updated, count=1)
+    elif "</head>" in updated:
+        updated = updated.replace("</head>", f"{fix_style}\n</head>", 1)
 
     if updated != content:
         TEMPLATE_PATH.write_text(updated, encoding="utf-8")
