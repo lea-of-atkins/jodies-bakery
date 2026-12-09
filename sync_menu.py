@@ -17,8 +17,8 @@ from reportlab.pdfgen import canvas
 # Published Google Sheet CSV URL (File -> Share -> Publish to web -> Menu -> CSV)
 SHEET_CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vTWSkuOn8vnauMN7bNMJD63rPk2gkAD6rU9yI6vwxoqzrFigH1GZ0AiM9J217Y6Fo6bcMFU56DDAl3H/pub?output=csv"
 
-# Optional: Shared Google Drive "Photos" subfolder URL to auto-download photos into images/raw
-DRIVE_PHOTOS_FOLDER_URL = ""
+# Shared Google Drive "Photos" folder URL to auto-download photos into images/raw
+DRIVE_PHOTOS_FOLDER_URL = "https://drive.google.com/drive/folders/1aMqjr-kh1Gh3E2OBej1KyStRwqMq5Diu?usp=sharing"
 
 SITE_URL = "https://lea-of-atkins.github.io/jodies-bakery/"
 
