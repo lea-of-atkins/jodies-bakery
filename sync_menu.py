@@ -1,7 +1,7 @@
 import csv
 import html
 import io
-import math
+import re
 import subprocess
 import urllib.request
 from pathlib import Path
@@ -55,6 +55,48 @@ def ensure_gitignore() -> None:
             updated += "\n"
         updated += "\n".join(missing) + "\n"
         GITIGNORE_PATH.write_text(updated, encoding="utf-8")
+
+
+def ensure_mobile_header_fix() -> None:
+    """Prevent top-of-page clipping on mobile viewports in template.html."""
+    if not TEMPLATE_PATH.exists():
+        return
+    content = TEMPLATE_PATH.read_text(encoding="utf-8")
+    updated = content
+
+    # Replace overflow-hidden on body/html/main with overflow-x-clip so sticky/top elements aren't clipped
+    updated = re.sub(
+        r'(<(?:html|body|main)[^>]*class="[^"]*)\boverflow-hidden\b',
+        r"\1 overflow-x-clip",
+        updated,
+    )
+
+    # Inject a safe responsive top-clearance rule if not already present
+    guard_marker = "/* bakery-mobile-top-fix */"
+    if guard_marker not in updated:
+        fix_style = f"""
+    <style>
+      {guard_marker}
+      html {{
+        scroll-padding-top: 5.5rem;
+      }}
+      body {{
+        overflow-x: clip;
+      }}
+      header.fixed, nav.fixed {{
+        top: 0;
+        left: 0;
+        right: 0;
+      }}
+      body.has-fixed-nav {{
+        padding-top: 4.5rem;
+      }}
+    </style>"""
+        if "</head>" in updated:
+            updated = updated.replace("</head>", f"{fix_style}\n</head>", 1)
+
+    if updated != content:
+        TEMPLATE_PATH.write_text(updated, encoding="utf-8")
 
 
 def ensure_qr_code() -> Path:
@@ -216,36 +258,36 @@ def draw_slip(
     h: float,
     rows: list[dict],
 ) -> None:
-    """Draw a greyscale With Compliments + Order slip with brand emblem, wrapped text, macros, and QR code."""
-    pad = 5 * mm
+    """Draw a greyscale With Compliments + Order slip fitting cleanly inside a single A4 quadrant."""
+    pad = 4.5 * mm
     qr_file = ensure_qr_code()
 
     # Header bar
-    bar_h = 8.5 * mm
+    bar_h = 8.0 * mm
     c.setFillColor(colors.HexColor("#222222"))
     c.rect(x + pad, y + h - pad - bar_h, w - 2 * pad, bar_h, stroke=0, fill=1)
 
-    # Circular "J" Brand Emblem matching the website
-    emblem_r = 3.0 * mm
-    emblem_cx = x + pad + 4.5 * mm
+    # Circular "J" Brand Emblem
+    emblem_r = 2.8 * mm
+    emblem_cx = x + pad + 4.2 * mm
     emblem_cy = y + h - pad - (bar_h / 2)
     c.setFillColor(colors.HexColor("#555555"))
     c.circle(emblem_cx, emblem_cy, emblem_r, stroke=0, fill=1)
-    c.setFont("Helvetica-Bold", 8.5)
+    c.setFont("Helvetica-Bold", 8.0)
     c.setFillColor(colors.white)
-    c.drawCentredString(emblem_cx, emblem_cy - 1.1 * mm, "J")
+    c.drawCentredString(emblem_cx, emblem_cy - 1.0 * mm, "J")
 
     # Brand Name & Subtitle
-    c.setFont("Helvetica-Bold", 9.5)
+    c.setFont("Helvetica-Bold", 9.0)
     c.setFillColor(colors.white)
-    c.drawString(emblem_cx + emblem_r + 2 * mm, y + h - pad - 5.5 * mm, "Jodie's Artisan Hearth")
+    c.drawString(emblem_cx + emblem_r + 2 * mm, y + h - pad - 5.2 * mm, "Jodie's Artisan Hearth")
 
-    c.setFont("Helvetica", 6.5)
-    c.drawRightString(x + w - pad - 2.5 * mm, y + h - pad - 5.5 * mm, "WITH COMPLIMENTS • DUDLEY")
+    c.setFont("Helvetica", 6.2)
+    c.drawRightString(x + w - pad - 2.5 * mm, y + h - pad - 5.2 * mm, "WITH COMPLIMENTS • DUDLEY")
 
     # Brief With Compliments business introduction
-    intro_y = y + h - pad - bar_h - 3.2 * mm
-    c.setFont("Helvetica-Oblique", 6.5)
+    intro_y = y + h - pad - bar_h - 3.0 * mm
+    c.setFont("Helvetica-Oblique", 6.2)
     c.setFillColor(colors.HexColor("#222222"))
     c.drawString(
         x + pad,
@@ -254,22 +296,34 @@ def draw_slip(
     )
     c.drawString(
         x + pad,
-        intro_y - 3.0 * mm,
+        intro_y - 2.8 * mm,
         "Wild sourdough, real ingredients, zero industrial additives. Tick items & qty:",
     )
 
-    divider_y = intro_y - 4.8 * mm
+    divider_y = intro_y - 4.4 * mm
     c.setStrokeColor(colors.HexColor("#888888"))
     c.setLineWidth(0.6)
     c.line(x + pad, divider_y, x + w - pad, divider_y)
 
     # Bottom footer & QR zone
-    qr_size = 15 * mm
-    footer_top_y = y + pad + qr_size + 2 * mm
-    curr_y = divider_y - 4.2 * mm
+    qr_size = 14.5 * mm
+    footer_top_y = y + pad + qr_size + 1.8 * mm
+    list_top_y = divider_y - 3.5 * mm
+    avail_h = max(list_top_y - footer_top_y, 12 * mm)
+
+    item_count = max(len(rows), 1)
+    slot_h = avail_h / item_count
+    compact = slot_h < 11.5 * mm
+    title_size = 7.2 if compact else 7.8
+    body_size = 5.4 if compact else 5.9
+    macro_size = 5.2 if compact else 5.6
+    line_step = 2.2 * mm if compact else 2.5 * mm
+    thumb_size = 4.8 * mm if compact else 5.8 * mm
+
+    curr_y = list_top_y - (line_step * 1.1)
 
     for row in rows:
-        if curr_y < footer_top_y + 5 * mm:
+        if curr_y < footer_top_y + line_step:
             break
 
         name = row.get("Name", "").strip()
@@ -281,12 +335,12 @@ def draw_slip(
         thumb_path = THUMB_DIR / f"{photo_stem}.jpg"
 
         # Tick box
-        box_size = 3.0 * mm
+        box_size = 2.8 * mm
         c.setStrokeColor(colors.black)
         c.setLineWidth(0.8)
-        c.rect(x + pad, curr_y - (box_size * 0.25), box_size, box_size, stroke=1, fill=0)
+        c.rect(x + pad, curr_y - (box_size * 0.2), box_size, box_size, stroke=1, fill=0)
 
-        text_x = x + pad + box_size + 1.8 * mm
+        text_x = x + pad + box_size + 1.6 * mm
         if photo_stem and thumb_path.exists():
             gs_thumb = THUMB_DIR / f"{photo_stem}_gs.jpg"
             if not gs_thumb.exists() or gs_thumb.stat().st_mtime < thumb_path.stat().st_mtime:
@@ -295,58 +349,55 @@ def draw_slip(
             c.drawImage(
                 str(gs_thumb),
                 text_x,
-                curr_y - 2.8 * mm,
-                width=6.0 * mm,
-                height=6.0 * mm,
+                curr_y - (thumb_size * 0.4),
+                width=thumb_size,
+                height=thumb_size,
             )
-            text_x += 7.5 * mm
+            text_x += thumb_size + 1.4 * mm
 
-        # Item name, price & unit
         price_str = f"{price}{unit_note}".strip()
-        c.setFont("Helvetica-Bold", 8.0)
+        c.setFont("Helvetica-Bold", title_size)
         c.setFillColor(colors.black)
         c.drawString(text_x, curr_y, f"{name} ({price_str})")
 
-        # Quantity field
-        c.setFont("Helvetica", 7.2)
+        c.setFont("Helvetica", 6.8 if compact else 7.2)
         c.drawRightString(x + w - pad, curr_y, "Qty: ___")
 
-        # Wrapped ingredients (no truncation)
-        max_text_w = (x + w - pad) - text_x - 2 * mm
-        c.setFont("Helvetica", 6.0)
+        max_text_w = (x + w - pad) - text_x - 1.5 * mm
+        c.setFont("Helvetica", body_size)
         c.setFillColor(colors.HexColor("#444444"))
-        ing_lines = simpleSplit(ingredients, "Helvetica", 6.0, max_text_w)
-        line_y = curr_y - 3.0 * mm
-        for line in ing_lines[:2]:
+        ing_lines = simpleSplit(ingredients, "Helvetica", body_size, max_text_w)
+        line_y = curr_y - line_step
+        max_ing_lines = 1 if compact else 2
+        for line in ing_lines[:max_ing_lines]:
             c.drawString(text_x, line_y, line)
-            line_y -= 2.6 * mm
+            line_y -= line_step
 
-        # Optional Macros line
         if macros:
-            c.setFont("Helvetica-BoldOblique", 5.8)
+            c.setFont("Helvetica-BoldOblique", macro_size)
             c.setFillColor(colors.HexColor("#222222"))
-            macro_lines = simpleSplit(macros, "Helvetica-BoldOblique", 5.8, max_text_w)
+            macro_lines = simpleSplit(macros, "Helvetica-BoldOblique", macro_size, max_text_w)
             for mline in macro_lines[:1]:
                 c.drawString(text_x, line_y, mline)
-                line_y -= 2.6 * mm
+                line_y -= line_step
 
-        curr_y = line_y - 2.2 * mm
+        curr_y = line_y - (1.0 * mm if compact else 1.6 * mm)
 
     # Bottom footer + QR code
     c.drawImage(str(qr_file), x + w - pad - qr_size, y + pad, width=qr_size, height=qr_size)
 
-    c.setFont("Helvetica-Bold", 7.0)
+    c.setFont("Helvetica-Bold", 6.8)
     c.setFillColor(colors.black)
-    c.drawString(x + pad, y + pad + 9.5 * mm, "Scan for weekly menu & WhatsApp orders:")
-    c.setFont("Helvetica", 6.2)
+    c.drawString(x + pad, y + pad + 9.2 * mm, "Scan for weekly menu & WhatsApp orders:")
+    c.setFont("Helvetica", 6.0)
     c.setFillColor(colors.HexColor("#333333"))
-    c.drawString(x + pad, y + pad + 5.5 * mm, "lea-of-atkins.github.io/jodies-bakery")
-    c.setFont("Helvetica-Oblique", 6.2)
-    c.drawString(x + pad, y + pad + 1.5 * mm, "Thank you for supporting local baking!")
+    c.drawString(x + pad, y + pad + 5.2 * mm, "lea-of-atkins.github.io/jodies-bakery")
+    c.setFont("Helvetica-Oblique", 6.0)
+    c.drawString(x + pad, y + pad + 1.4 * mm, "Thank you for supporting local baking!")
 
 
-def generate_order_slips_pdf(rows: list[dict], num_slips: int = 4) -> None:
-    """Generate A4 pages with 4 slips per sheet and dashed cut lines."""
+def generate_order_slips_pdf(rows: list[dict]) -> None:
+    """Generate a single A4 sheet containing 4 slips with dashed cut lines."""
     page_w, page_h = A4
     half_w, half_h = page_w / 2, page_h / 2
 
@@ -358,23 +409,15 @@ def generate_order_slips_pdf(rows: list[dict], num_slips: int = 4) -> None:
     ]
 
     c = canvas.Canvas(str(PDF_PATH), pagesize=A4)
-    total_pages = max(1, math.ceil(num_slips / 4))
 
-    for page_idx in range(total_pages):
-        if page_idx > 0:
-            c.showPage()
+    c.setStrokeColor(colors.HexColor("#CCCCCC"))
+    c.setDash(3, 3)
+    c.line(half_w, 0, half_w, page_h)
+    c.line(0, half_h, page_w, half_h)
+    c.setDash()
 
-        c.setStrokeColor(colors.HexColor("#CCCCCC"))
-        c.setDash(3, 3)
-        c.line(half_w, 0, half_w, page_h)
-        c.line(0, half_h, page_w, half_h)
-        c.setDash()
-
-        for q_idx, (qx, qy) in enumerate(quadrants):
-            slip_idx = page_idx * 4 + q_idx
-            if slip_idx >= num_slips:
-                break
-            draw_slip(c, qx, qy, half_w, half_h, rows)
+    for qx, qy in quadrants:
+        draw_slip(c, qx, qy, half_w, half_h, rows)
 
     c.save()
 
@@ -404,6 +447,7 @@ def main() -> None:
         raise ValueError("Please set SHEET_CSV_URL in sync_menu.py before running.")
 
     ensure_gitignore()
+    ensure_mobile_header_fix()
     sync_drive_photos()
     normalize_images()
     rows = fetch_menu_rows(SHEET_CSV_URL)
@@ -418,7 +462,7 @@ def main() -> None:
         raise ValueError(f"Placeholder {PLACEHOLDER} not found in template.html")
 
     INDEX_PATH.write_text(template.replace(PLACEHOLDER, cards_html, 1), encoding="utf-8")
-    generate_order_slips_pdf(available_rows, num_slips=4)
+    generate_order_slips_pdf(available_rows)
     push_if_changed()
 
 

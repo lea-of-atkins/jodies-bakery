@@ -39,6 +39,24 @@
             font-family: 'Playfair Display', serif;
         }
     </style>
+
+    <style>
+      /* bakery-mobile-top-fix */
+      html {
+        scroll-padding-top: 5.5rem;
+      }
+      body {
+        overflow-x: clip;
+      }
+      header.fixed, nav.fixed {
+        top: 0;
+        left: 0;
+        right: 0;
+      }
+      body.has-fixed-nav {
+        padding-top: 4.5rem;
+      }
+    </style>
 </head>
 <body class="antialiased selection:bg-terracotta selection:text-white">
 
