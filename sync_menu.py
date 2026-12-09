@@ -57,12 +57,12 @@ def ensure_gitignore() -> None:
         GITIGNORE_PATH.write_text(updated, encoding="utf-8")
 
 
-def ensure_mobile_header_fix() -> None:
-    """Prevent top-of-page clipping on mobile viewports in template.html."""
+def ensure_template_updates() -> None:
+    """Update brand name to Jodie's Artisan Bakery and prevent mobile top-of-page clipping."""
     if not TEMPLATE_PATH.exists():
         return
     content = TEMPLATE_PATH.read_text(encoding="utf-8")
-    updated = content
+    updated = content.replace("Jodie's Artisan Hearth", "Jodie's Artisan Bakery")
 
     updated = re.sub(
         r'(<(?:html|body|main)[^>]*class="[^"]*)\boverflow-hidden\b',
@@ -256,36 +256,36 @@ def draw_slip(
     h: float,
     rows: list[dict],
 ) -> None:
-    """Draw a wide 3-up A4 (210x99mm) With Compliments + 2-column Order slip with QR code."""
-    pad = 5 * mm
+    """Draw a wide 3-up A4 (210x99mm) With Compliments + 2-column Order slip with larger text and QR code."""
+    pad = 4.5 * mm
     qr_file = ensure_qr_code()
 
     # Header bar
-    bar_h = 7.5 * mm
+    bar_h = 8.0 * mm
     c.setFillColor(colors.HexColor("#222222"))
     c.rect(x + pad, y + h - pad - bar_h, w - 2 * pad, bar_h, stroke=0, fill=1)
 
     # Circular "J" Brand Emblem
-    emblem_r = 2.7 * mm
-    emblem_cx = x + pad + 4.2 * mm
+    emblem_r = 2.8 * mm
+    emblem_cx = x + pad + 4.4 * mm
     emblem_cy = y + h - pad - (bar_h / 2)
     c.setFillColor(colors.HexColor("#555555"))
     c.circle(emblem_cx, emblem_cy, emblem_r, stroke=0, fill=1)
-    c.setFont("Helvetica-Bold", 7.8)
+    c.setFont("Helvetica-Bold", 8.2)
     c.setFillColor(colors.white)
     c.drawCentredString(emblem_cx, emblem_cy - 1.0 * mm, "J")
 
     # Brand Name & Subtitle
-    c.setFont("Helvetica-Bold", 9.5)
+    c.setFont("Helvetica-Bold", 10.5)
     c.setFillColor(colors.white)
-    c.drawString(emblem_cx + emblem_r + 2 * mm, y + h - pad - 5.0 * mm, "Jodie's Artisan Hearth")
+    c.drawString(emblem_cx + emblem_r + 2 * mm, y + h - pad - 5.3 * mm, "Jodie's Artisan Bakery")
 
-    c.setFont("Helvetica", 6.5)
-    c.drawRightString(x + w - pad - 2.5 * mm, y + h - pad - 5.0 * mm, "WITH COMPLIMENTS • DUDLEY")
+    c.setFont("Helvetica", 7.2)
+    c.drawRightString(x + w - pad - 2.5 * mm, y + h - pad - 5.3 * mm, "WITH COMPLIMENTS • DUDLEY")
 
     # Single-line intro across the wide slip
-    intro_y = y + h - pad - bar_h - 3.2 * mm
-    c.setFont("Helvetica-Oblique", 6.5)
+    intro_y = y + h - pad - bar_h - 3.4 * mm
+    c.setFont("Helvetica-Oblique", 7.2)
     c.setFillColor(colors.HexColor("#222222"))
     c.drawString(
         x + pad,
@@ -299,13 +299,13 @@ def draw_slip(
     c.line(x + pad, divider_y, x + w - pad, divider_y)
 
     # 2-column item layout
-    qr_size = 15 * mm
+    qr_size = 21 * mm
     col_gap = 6 * mm
     usable_w = w - 2 * pad
     col_w = (usable_w - col_gap) / 2
     col_xs = [x + pad, x + pad + col_w + col_gap]
 
-    list_top_y = divider_y - 4.0 * mm
+    list_top_y = divider_y - 4.2 * mm
     bottom_limit = y + pad + 1.5 * mm
     mid_idx = (len(rows) + 1) // 2
     columns = [rows[:mid_idx], rows[mid_idx:]]
@@ -314,8 +314,8 @@ def draw_slip(
         col_x = col_xs[col_idx]
         curr_y = list_top_y
 
-        # On the right column, leave room at bottom-right for the QR code
-        col_bottom = (y + pad + qr_size + 2 * mm) if col_idx == 1 else bottom_limit
+        # On the right column, leave room at bottom-right for the larger QR code
+        col_bottom = (y + pad + qr_size + 1.5 * mm) if col_idx == 1 else bottom_limit
 
         for row in col_rows:
             if curr_y < col_bottom + 4 * mm:
@@ -330,7 +330,7 @@ def draw_slip(
             thumb_path = THUMB_DIR / f"{photo_stem}.jpg"
 
             # Tick box
-            box_size = 2.8 * mm
+            box_size = 3.0 * mm
             c.setStrokeColor(colors.black)
             c.setLineWidth(0.8)
             c.rect(col_x, curr_y - (box_size * 0.2), box_size, box_size, stroke=1, fill=0)
@@ -345,47 +345,47 @@ def draw_slip(
                 text_x += 6.8 * mm
 
             price_str = f"{price}{unit_note}".strip()
-            c.setFont("Helvetica-Bold", 7.6)
+            c.setFont("Helvetica-Bold", 8.5)
             c.setFillColor(colors.black)
             c.drawString(text_x, curr_y, f"{name} ({price_str})")
 
-            c.setFont("Helvetica", 6.8)
+            c.setFont("Helvetica", 7.5)
             c.drawRightString(col_x + col_w, curr_y, "Qty: ___")
 
             # Ingredients (wrapped cleanly within column)
             max_text_w = (col_x + col_w) - text_x - 1.5 * mm
-            c.setFont("Helvetica", 5.8)
+            c.setFont("Helvetica", 6.6)
             c.setFillColor(colors.HexColor("#444444"))
-            ing_lines = simpleSplit(ingredients, "Helvetica", 5.8, max_text_w)
-            line_y = curr_y - 2.6 * mm
+            ing_lines = simpleSplit(ingredients, "Helvetica", 6.6, max_text_w)
+            line_y = curr_y - 2.9 * mm
             for line in ing_lines[:2]:
                 c.drawString(text_x, line_y, line)
-                line_y -= 2.3 * mm
+                line_y -= 2.5 * mm
 
             if macros:
-                c.setFont("Helvetica-BoldOblique", 5.6)
+                c.setFont("Helvetica-BoldOblique", 6.4)
                 c.setFillColor(colors.HexColor("#222222"))
-                macro_lines = simpleSplit(macros, "Helvetica-BoldOblique", 5.6, max_text_w)
+                macro_lines = simpleSplit(macros, "Helvetica-BoldOblique", 6.4, max_text_w)
                 for mline in macro_lines[:1]:
                     c.drawString(text_x, line_y, mline)
-                    line_y -= 2.3 * mm
+                    line_y -= 2.5 * mm
 
-            curr_y = line_y - 1.6 * mm
+            curr_y = line_y - 1.8 * mm
 
-    # Bottom-right QR code + footer text beside it
+    # Bottom-right larger QR code + footer text beside it
     qr_x = x + w - pad - qr_size
     qr_y = y + pad
     c.drawImage(str(qr_file), qr_x, qr_y, width=qr_size, height=qr_size)
 
     text_right_edge = qr_x - 3 * mm
-    c.setFont("Helvetica-Bold", 6.8)
+    c.setFont("Helvetica-Bold", 7.5)
     c.setFillColor(colors.black)
-    c.drawRightString(text_right_edge, qr_y + 9.2 * mm, "Scan for weekly menu & WhatsApp orders:")
-    c.setFont("Helvetica", 6.0)
+    c.drawRightString(text_right_edge, qr_y + 11.5 * mm, "Scan for weekly menu & WhatsApp orders:")
+    c.setFont("Helvetica", 6.8)
     c.setFillColor(colors.HexColor("#333333"))
-    c.drawRightString(text_right_edge, qr_y + 5.2 * mm, "lea-of-atkins.github.io/jodies-bakery")
-    c.setFont("Helvetica-Oblique", 6.0)
-    c.drawRightString(text_right_edge, qr_y + 1.4 * mm, "Thank you for supporting local baking!")
+    c.drawRightString(text_right_edge, qr_y + 6.8 * mm, "lea-of-atkins.github.io/jodies-bakery")
+    c.setFont("Helvetica-Oblique", 6.8)
+    c.drawRightString(text_right_edge, qr_y + 2.2 * mm, "Thank you for supporting local baking!")
 
 
 def generate_order_slips_pdf(rows: list[dict]) -> None:
@@ -434,7 +434,7 @@ def main() -> None:
         raise ValueError("Please set SHEET_CSV_URL in sync_menu.py before running.")
 
     ensure_gitignore()
-    ensure_mobile_header_fix()
+    ensure_template_updates()
     sync_drive_photos()
     normalize_images()
     rows = fetch_menu_rows(SHEET_CSV_URL)
