@@ -1,0 +1,6 @@
+venv/
+images/raw/
+images/thumbs/
+order_slips_a4.pdf
+sync.log
+__pycache__/
