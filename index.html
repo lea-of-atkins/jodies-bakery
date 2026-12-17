@@ -667,8 +667,18 @@
                     <i class="fa-solid fa-xmark"></i>
                 </button>
             </div>
-            <div id="basket-items" class="px-6 py-4 max-h-72 overflow-y-auto space-y-3 text-sm"></div>
+            <div id="basket-items" class="px-6 py-4 max-h-64 overflow-y-auto space-y-3 text-sm"></div>
             <div class="px-6 py-4 border-t border-warmWheat/60 bg-cardBg/40 space-y-3">
+                <div class="flex items-center justify-between gap-2 text-xs">
+                    <label for="basket-pickup-day" class="text-earthCharcoal/75 font-medium shrink-0">Preferred day (optional):</label>
+                    <select id="basket-pickup-day" class="bg-stoneBg border border-warmWheat rounded-lg px-2.5 py-1.5 text-earthCharcoal text-xs focus:outline-none">
+                        <option value="">Flexible / Any bake day</option>
+                        <option value="Monday">Monday</option>
+                        <option value="Tuesday">Tuesday</option>
+                        <option value="Wednesday">Wednesday</option>
+                        <option value="Thursday">Thursday</option>
+                    </select>
+                </div>
                 <div class="flex items-center justify-between font-bold text-earthCharcoal">
                     <span>Estimated Total</span>
                     <span id="basket-total">£0.00</span>
@@ -686,12 +696,26 @@
 
     <!-- Interactive Script -->
     <script>
+        // Config.ini values injected by sync_menu.py (with runtime page fallback if unreplaced)
+        const CONFIG_SITE_URL = "https://lea-of-atkins.github.io/jodies-bakery/".startsWith("{{") ? "" : "https://lea-of-atkins.github.io/jodies-bakery/";
+        const CONFIG_DISPLAY_URL = "lea-of-atkins.github.io/jodies-bakery".startsWith("{{") ? "" : "lea-of-atkins.github.io/jodies-bakery";
+        const CONFIG_WA_NUMBER = "447356233828".startsWith("{{") ? "447356233828" : "447356233828";
+        const CONFIG_DISPLAY_PHONE = "+44 7356 233828".startsWith("{{") ? "+44 7356 233828" : "+44 7356 233828";
+
+        function getActiveSiteUrl() {
+            const pageHref = (window.location && window.location.href) ? window.location.href.split("#")[0] : "";
+            if (pageHref && !pageHref.startsWith("file://")) {
+                return pageHref;
+            }
+            return CONFIG_SITE_URL || pageHref || "https://lea-of-atkins.github.io/jodies-bakery/";
+        }
+
         // Set dynamic year in footer
         document.getElementById('current-year').textContent = new Date().getFullYear();
 
         // Helper function to prepare order message and direct to WhatsApp
         function prepareOrder(itemName, price) {
-            const phoneNumber = "447356233828";
+            const phoneNumber = CONFIG_WA_NUMBER;
             const message = `Hi Jodie! I'd like to reserve a ${itemName} (${price}) from your weekly menu. Please let me know collection details!`;
             const encodedUrl = `https://wa.me/${phoneNumber}?text=${encodeURIComponent(message)}`;
             window.open(encodedUrl, '_blank');
@@ -699,14 +723,14 @@
 
         // Copy phone number helper with toast
         function copyPhoneNumber() {
-            const numberText = "+44 7356 233828";
+            const numberText = CONFIG_DISPLAY_PHONE;
             const tempInput = document.createElement("textarea");
             tempInput.value = numberText;
             document.body.appendChild(tempInput);
             tempInput.select();
             try {
                 document.execCommand("copy");
-                showToast("Bakery mobile number copied (+44 7356 233828)!");
+                showToast(`Bakery mobile number copied (${numberText})!`);
             } catch (err) {
                 showToast("Unable to copy automatically.");
             }
@@ -726,7 +750,7 @@
             }, 3500);
         }
 
-        // Zero-server vCard 3.0 generator using live page URL, phone & on-page QR image
+        // Dynamic vCard 3.0 generator inheriting from config.ini + live page URL + on-page QR image
         function foldVcardLine(line, limit = 75) {
             if (line.length <= limit) return [line];
             const out = [];
@@ -744,7 +768,9 @@
         }
 
         function buildContactVcard() {
-            const liveUrl = window.location.href.split("#")[0] || "https://lea-of-atkins.github.io/jodies-bakery/";
+            const liveUrl = getActiveSiteUrl();
+            const shownUrl = CONFIG_DISPLAY_URL || liveUrl;
+            const e164Phone = CONFIG_WA_NUMBER.startsWith("+") ? CONFIG_WA_NUMBER : `+${CONFIG_WA_NUMBER}`;
             const qrImg = document.getElementById("menu-qr-img");
             let qrDataUri = "";
             try {
@@ -757,14 +783,13 @@
                     qrDataUri = canvas.toDataURL("image/png");
                 }
             } catch (_) {
-                // Canvas toDataURL may be tainted on cross-origin/file loads; fall back cleanly
                 qrDataUri = "";
             }
 
             const noteParts = [
                 "Whole-food, slow-fermented sourdoughs & scratch bakes in Dudley (Mon-Thu before Thu PM campervan trips).",
-                "WhatsApp: +44 7356 233828",
-                "Menu: " + liveUrl
+                "WhatsApp: " + CONFIG_DISPLAY_PHONE,
+                "Menu: " + shownUrl
             ];
             if (qrDataUri) {
                 noteParts.push("QR Image: " + qrDataUri);
@@ -777,7 +802,7 @@
                 "FN:Jodie's Artisan Bakery",
                 "ORG:Jodie's Artisan Bakery",
                 "TITLE:Small-Batch Whole Food Micro-Bakery (Mon-Thu)",
-                "TEL;TYPE=CELL,VOICE,PREF:+447356233828",
+                "TEL;TYPE=CELL,VOICE,PREF:" + e164Phone,
                 "URL:" + liveUrl,
                 "ADR;TYPE=WORK:;;Dudley;West Midlands;;;United Kingdom",
                 "NOTE:" + noteParts.join(" | "),
@@ -808,7 +833,6 @@
                 if (event) event.preventDefault();
                 showToast("Contact card (.vcf) ready to save!");
             } catch (_) {
-                // If Blob download is blocked in a restricted webview, allow standard href link fallback
                 showToast("Opening contact card...");
             }
         }
@@ -816,7 +840,7 @@
         // Lightweight persistent basket (localStorage primary + cookie fallback, 7-day expiry)
         const BASKET_STORAGE_KEY = "jodies_bakery_basket_v1";
         const BASKET_COOKIE_NAME = "jodies_bakery_basket";
-        const BAKERY_PHONE = "447356233828";
+        const BAKERY_PHONE = CONFIG_WA_NUMBER;
         const basket = {};
         let restoredFromStorage = false;
 
@@ -977,11 +1001,14 @@
 
             const lines = entries.map(([name, item]) => `- ${item.qty}x ${name} (${item.priceStr})`);
             const totalText = document.getElementById("basket-total").textContent;
+            const dayEl = document.getElementById("basket-pickup-day");
+            const pickupDay = dayEl && dayEl.value ? `
+Preferred day: ${dayEl.value}` : "";
             const message = `Hi Jodie! I'd like to reserve:
 ${lines.join("
 ")}
 
-Estimated total: ${totalText}
+Estimated total: ${totalText}${pickupDay}
 Please let me know collection details!`;
             window.open(`https://wa.me/${BAKERY_PHONE}?text=${encodeURIComponent(message)}`, "_blank");
         }
