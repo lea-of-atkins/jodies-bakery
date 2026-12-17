@@ -126,7 +126,7 @@
 
             <div class="flex items-center gap-2 shrink-0">
                 <button id="header-basket-btn" onclick="toggleBasketModal(true)" class="bg-cardBg hover:bg-warmWheat text-earthCharcoal border border-warmWheat px-3.5 py-2 sm:px-5 sm:py-2.5 rounded-full text-xs sm:text-sm font-semibold shadow-sm transition-all flex items-center space-x-2 whitespace-nowrap" aria-label="View order basket">
-                    <i class="fa-solid fa-basket-shopping text-terracotta text-sm shrink-0"></i>
+                    <i id="header-basket-icon" class="fa-solid fa-basket-shopping text-terracotta text-sm shrink-0"></i>
                     <span>Order Basket (<span id="header-basket-count">0</span>)</span>
                 </button>
             </div>
@@ -819,12 +819,17 @@
 
             document.getElementById("header-basket-count").textContent = totalQty;
             const headerBtn = document.getElementById("header-basket-btn");
+            const headerIcon = document.getElementById("header-basket-icon");
             headerBtn.classList.toggle("bg-terracotta", totalQty > 0);
             headerBtn.classList.toggle("text-white", totalQty > 0);
             headerBtn.classList.toggle("border-terracotta", totalQty > 0);
             headerBtn.classList.toggle("bg-cardBg", totalQty === 0);
             headerBtn.classList.toggle("text-earthCharcoal", totalQty === 0);
             headerBtn.classList.toggle("border-warmWheat", totalQty === 0);
+            if (headerIcon) {
+                headerIcon.classList.toggle("text-white", totalQty > 0);
+                headerIcon.classList.toggle("text-terracotta", totalQty === 0);
+            }
             document.getElementById("basket-total").textContent = totalText;
             document.getElementById("basket-saved-note").classList.toggle("hidden", !(restoredFromStorage && totalQty > 0));
         }

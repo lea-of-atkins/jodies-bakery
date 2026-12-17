@@ -126,7 +126,7 @@
 
             <div class="flex items-center gap-2 shrink-0">
                 <button id="header-basket-btn" onclick="toggleBasketModal(true)" class="bg-cardBg hover:bg-warmWheat text-earthCharcoal border border-warmWheat px-3.5 py-2 sm:px-5 sm:py-2.5 rounded-full text-xs sm:text-sm font-semibold shadow-sm transition-all flex items-center space-x-2 whitespace-nowrap" aria-label="View order basket">
-                    <i class="fa-solid fa-basket-shopping text-terracotta text-sm shrink-0"></i>
+                    <i id="header-basket-icon" class="fa-solid fa-basket-shopping text-terracotta text-sm shrink-0"></i>
                     <span>Order Basket (<span id="header-basket-count">0</span>)</span>
                 </button>
             </div>
@@ -276,7 +276,7 @@
                 <div class="bg-cardBg/60 rounded-3xl p-6 border border-warmWheat shadow-sm flex flex-col justify-between hover:shadow-md transition-all">
                     <div>
                         <div class="relative h-48 rounded-2xl bg-warmWheat/40 overflow-hidden mb-6 flex items-center justify-center border border-warmWheat/60">
-                            <img src="images/web/Sourdough.jpg?v=202612171531" alt="Sourdough Loaf" class="w-full h-full object-cover">
+                            <img src="images/web/Sourdough.jpg?v=202612171537" alt="Sourdough Loaf" class="w-full h-full object-cover">
                             <span class="absolute top-3 right-3 bg-terracotta text-white text-xs px-3 py-1 rounded-full font-medium">Wild Yeast</span>
                         </div>
                         <div class="flex justify-between items-start mb-2">
@@ -301,7 +301,7 @@
                 <div class="bg-cardBg/60 rounded-3xl p-6 border border-warmWheat shadow-sm flex flex-col justify-between hover:shadow-md transition-all">
                     <div>
                         <div class="relative h-48 rounded-2xl bg-warmWheat/40 overflow-hidden mb-6 flex items-center justify-center border border-warmWheat/60">
-                            <img src="images/web/Rockcake.jpg?v=202612171531" alt="Rock Cakes" class="w-full h-full object-cover">
+                            <img src="images/web/Rockcake.jpg?v=202612171537" alt="Rock Cakes" class="w-full h-full object-cover">
                             <span class="absolute top-3 right-3 bg-terracotta text-white text-xs px-3 py-1 rounded-full font-medium">Classic Bake</span>
                         </div>
                         <div class="flex justify-between items-start mb-2">
@@ -326,7 +326,7 @@
                 <div class="bg-cardBg/60 rounded-3xl p-6 border border-warmWheat shadow-sm flex flex-col justify-between hover:shadow-md transition-all">
                     <div>
                         <div class="relative h-48 rounded-2xl bg-warmWheat/40 overflow-hidden mb-6 flex items-center justify-center border border-warmWheat/60">
-                            <img src="images/web/Flapjack.jpg?v=202612171531" alt="Flapjacks" class="w-full h-full object-cover">
+                            <img src="images/web/Flapjack.jpg?v=202612171537" alt="Flapjacks" class="w-full h-full object-cover">
                             <span class="absolute top-3 right-3 bg-terracotta text-white text-xs px-3 py-1 rounded-full font-medium">Campervan Fuel</span>
                         </div>
                         <div class="flex justify-between items-start mb-2">
@@ -351,7 +351,7 @@
                 <div class="bg-cardBg/60 rounded-3xl p-6 border border-warmWheat shadow-sm flex flex-col justify-between hover:shadow-md transition-all">
                     <div>
                         <div class="relative h-48 rounded-2xl bg-warmWheat/40 overflow-hidden mb-6 flex items-center justify-center border border-warmWheat/60">
-                            <img src="images/web/Blackbean.jpg?v=202612171531" alt="Brownies (Black Bean)" class="w-full h-full object-cover">
+                            <img src="images/web/Blackbean.jpg?v=202612171537" alt="Brownies (Black Bean)" class="w-full h-full object-cover">
                             <span class="absolute top-3 right-3 bg-terracotta text-white text-xs px-3 py-1 rounded-full font-medium">Whole-Food Treat</span>
                         </div>
                         <div class="flex justify-between items-start mb-2">
@@ -376,7 +376,7 @@
                 <div class="bg-cardBg/60 rounded-3xl p-6 border border-warmWheat shadow-sm flex flex-col justify-between hover:shadow-md transition-all">
                     <div>
                         <div class="relative h-48 rounded-2xl bg-warmWheat/40 overflow-hidden mb-6 flex items-center justify-center border border-warmWheat/60">
-                            <img src="images/web/Chickpea.jpg?v=202612171531" alt="Brownies (Chickpea)" class="w-full h-full object-cover">
+                            <img src="images/web/Chickpea.jpg?v=202612171537" alt="Brownies (Chickpea)" class="w-full h-full object-cover">
                             <span class="absolute top-3 right-3 bg-terracotta text-white text-xs px-3 py-1 rounded-full font-medium">Whole-Food Treat</span>
                         </div>
                         <div class="flex justify-between items-start mb-2">
@@ -401,7 +401,7 @@
                 <div class="bg-cardBg/60 rounded-3xl p-6 border border-warmWheat shadow-sm flex flex-col justify-between hover:shadow-md transition-all">
                     <div>
                         <div class="relative h-48 rounded-2xl bg-warmWheat/40 overflow-hidden mb-6 flex items-center justify-center border border-warmWheat/60">
-                            <img src="images/web/Granola.jpg?v=202612171531" alt="Granola" class="w-full h-full object-cover">
+                            <img src="images/web/Granola.jpg?v=202612171537" alt="Granola" class="w-full h-full object-cover">
                             <span class="absolute top-3 right-3 bg-terracotta text-white text-xs px-3 py-1 rounded-full font-medium">Pantry Favorite</span>
                         </div>
                         <div class="flex justify-between items-start mb-2">
@@ -426,7 +426,7 @@
                 <div class="bg-cardBg/60 rounded-3xl p-6 border border-warmWheat shadow-sm flex flex-col justify-between hover:shadow-md transition-all">
                     <div>
                         <div class="relative h-48 rounded-2xl bg-warmWheat/40 overflow-hidden mb-6 flex items-center justify-center border border-warmWheat/60">
-                            <img src="images/web/Naan.jpg?v=202612171531" alt="Sourdough Naan Breads" class="w-full h-full object-cover">
+                            <img src="images/web/Naan.jpg?v=202612171537" alt="Sourdough Naan Breads" class="w-full h-full object-cover">
                             <span class="absolute top-3 right-3 bg-terracotta text-white text-xs px-3 py-1 rounded-full font-medium">Cast-Iron Blistered</span>
                         </div>
                         <div class="flex justify-between items-start mb-2">
@@ -451,7 +451,7 @@
                 <div class="bg-cardBg/60 rounded-3xl p-6 border border-warmWheat shadow-sm flex flex-col justify-between hover:shadow-md transition-all">
                     <div>
                         <div class="relative h-48 rounded-2xl bg-warmWheat/40 overflow-hidden mb-6 flex items-center justify-center border border-warmWheat/60">
-                            <img src="images/web/Scone.jpg?v=202612171531" alt="Scones" class="w-full h-full object-cover">
+                            <img src="images/web/Scone.jpg?v=202612171537" alt="Scones" class="w-full h-full object-cover">
                             <span class="absolute top-3 right-3 bg-terracotta text-white text-xs px-3 py-1 rounded-full font-medium">Classic Bake</span>
                         </div>
                         <div class="flex justify-between items-start mb-2">
@@ -568,7 +568,7 @@
                     <div class="md:col-span-2 flex flex-col items-center justify-center bg-stoneBg text-earthCharcoal rounded-2xl p-5 shadow-lg border border-warmWheat/50">
                         <span class="text-[11px] uppercase tracking-widest text-terracotta font-bold mb-3">Scan to Open Menu</span>
                         <div class="w-36 h-36 bg-white p-2 rounded-xl border border-warmWheat flex items-center justify-center">
-                            <img id="menu-qr-img" src="jodies-bakery-qrcode.png?v=202612171531" alt="Scan QR code to open Jodie's Artisan Bakery menu" class="w-full h-full object-contain">
+                            <img id="menu-qr-img" src="jodies-bakery-qrcode.png?v=202612171537" alt="Scan QR code to open Jodie's Artisan Bakery menu" class="w-full h-full object-contain">
                         </div>
                         <p class="text-[11px] text-earthCharcoal/75 mt-3 text-center leading-snug">
                             Point another phone's camera here to open the live menu without keying in a web address.
@@ -1017,12 +1017,17 @@
 
             document.getElementById("header-basket-count").textContent = totalQty;
             const headerBtn = document.getElementById("header-basket-btn");
+            const headerIcon = document.getElementById("header-basket-icon");
             headerBtn.classList.toggle("bg-terracotta", totalQty > 0);
             headerBtn.classList.toggle("text-white", totalQty > 0);
             headerBtn.classList.toggle("border-terracotta", totalQty > 0);
             headerBtn.classList.toggle("bg-cardBg", totalQty === 0);
             headerBtn.classList.toggle("text-earthCharcoal", totalQty === 0);
             headerBtn.classList.toggle("border-warmWheat", totalQty === 0);
+            if (headerIcon) {
+                headerIcon.classList.toggle("text-white", totalQty > 0);
+                headerIcon.classList.toggle("text-terracotta", totalQty === 0);
+            }
             document.getElementById("basket-total").textContent = totalText;
             document.getElementById("basket-saved-note").classList.toggle("hidden", !(restoredFromStorage && totalQty > 0));
         }
