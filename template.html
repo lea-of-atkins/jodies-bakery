@@ -2,8 +2,41 @@
 <html lang="en" class="scroll-smooth">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Jodie's Artisan Bakery | Small-Batch Whole Food Micro-Bakery</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>Jodie's Artisan Bakery | Small-Batch Whole Food Micro-Bakery in Dudley</title>
+    <meta name="description" content="Small-batch, whole-food micro-bakery in Dudley, West Midlands. Slow-fermented sourdough, naan, brownies, and granola baked Mon–Thu for local collection. Direct WhatsApp & partner enquiries.">
+    <meta name="robots" content="index, follow">
+    <link rel="canonical" href="{{SITE_URL}}">
+    <meta name="geo.region" content="GB-DUD">
+    <meta name="geo.placename" content="Dudley, West Midlands">
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "Bakery",
+      "name": "Jodie's Artisan Bakery",
+      "description": "Small-batch, whole-food home micro-bakery in Dudley baking Monday through Thursday for local pickup.",
+      "url": "{{SITE_URL}}",
+      "telephone": "{{DISPLAY_PHONE}}",
+      "areaServed": {
+        "@type": "AdministrativeArea",
+        "name": "Dudley, West Midlands, United Kingdom"
+      },
+      "address": {
+        "@type": "PostalAddress",
+        "addressLocality": "Dudley",
+        "addressRegion": "West Midlands",
+        "addressCountry": "GB"
+      },
+      "openingHoursSpecification": [
+        {
+          "@type": "OpeningHoursSpecification",
+          "dayOfWeek": ["Monday", "Tuesday", "Wednesday", "Thursday"],
+          "description": "Small-batch baking & local pickup (Thursday PM campervan trips)"
+        }
+      ],
+      "priceRange": "££"
+    }
+    </script>
     <!-- Tailwind CSS CDN -->
     <script src="https://cdn.tailwindcss.com"></script>
     <script>
@@ -275,25 +308,25 @@
             <div class="grid md:grid-cols-3 gap-8 mb-16">
                 <div class="bg-white/5 border border-white/10 p-8 rounded-2xl relative">
                     <div class="absolute -top-4 -left-4 w-10 h-10 rounded-full bg-terracotta text-white font-serif font-bold flex items-center justify-center text-lg shadow-md">1</div>
-                    <h3 class="font-serif text-xl font-bold mb-3 text-stoneBg mt-2">Browse & Choose</h3>
+                    <h3 class="font-serif text-xl font-bold mb-3 text-stoneBg mt-2">Add to Your Order</h3>
                     <p class="text-stoneBg/70 text-sm leading-relaxed">
-                        Check out our weekly bakes above. Pick your favorites and click the reserve button to prep your message.
+                        Tap <strong class="text-stoneBg">Add to Order</strong> on any available bake. Your order stays saved on your device all day so you can add items in the morning and review them later.
                     </p>
                 </div>
 
                 <div class="bg-white/5 border border-white/10 p-8 rounded-2xl relative">
                     <div class="absolute -top-4 -left-4 w-10 h-10 rounded-full bg-terracotta text-white font-serif font-bold flex items-center justify-center text-lg shadow-md">2</div>
-                    <h3 class="font-serif text-xl font-bold mb-3 text-stoneBg mt-2">Text or WhatsApp</h3>
+                    <h3 class="font-serif text-xl font-bold mb-3 text-stoneBg mt-2">Send via WhatsApp or Text</h3>
                     <p class="text-stoneBg/70 text-sm leading-relaxed">
-                        Send a quick text or WhatsApp message to our dedicated bakery mobile with your order and preferred collection day.
+                        Open your order or use the buttons below to message Jodie directly with your items and optional preferred bake day (Mon–Thu). Local &amp; partner enquiries welcome.
                     </p>
                 </div>
 
                 <div class="bg-white/5 border border-white/10 p-8 rounded-2xl relative">
                     <div class="absolute -top-4 -left-4 w-10 h-10 rounded-full bg-terracotta text-white font-serif font-bold flex items-center justify-center text-lg shadow-md">3</div>
-                    <h3 class="font-serif text-xl font-bold mb-3 text-stoneBg mt-2">Collect & Enjoy</h3>
+                    <h3 class="font-serif text-xl font-bold mb-3 text-stoneBg mt-2">Local Dudley Collection</h3>
                     <p class="text-stoneBg/70 text-sm leading-relaxed">
-                        Collect your fresh bakes locally in Dudley (Monday–Thursday) or arrange a convenient handover at David Lloyd / gym. Payment via cash or bank transfer.
+                        Small-scale local pickup in Dudley (Monday–Thursday) or agreed gym handover—no courier delivery. Cash or bank transfer on collection.
                     </p>
                 </div>
             </div>
@@ -420,7 +453,7 @@
     </footer>
 
     <!-- Floating Basket Bar (shows item count, summary preview & total when non-empty) -->
-    <div id="basket-bar" class="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 hidden w-[calc(100%-2rem)] max-w-lg">
+    <div id="basket-bar" class="fixed left-1/2 -translate-x-1/2 z-40 hidden w-[calc(100%-2rem)] max-w-lg" style="bottom: calc(1rem + env(safe-area-inset-bottom, 0px));">
         <button onclick="toggleBasketModal(true)" class="w-full bg-earthCharcoal text-stoneBg px-5 py-3.5 rounded-full shadow-2xl border border-warmWheat/30 flex items-center justify-between gap-3 hover:bg-terracotta transition-colors">
             <span class="flex items-center space-x-2 text-sm font-medium min-w-0">
                 <i class="fa-solid fa-basket-shopping text-softGold shrink-0"></i>
@@ -499,13 +532,27 @@
             window.open(encodedUrl, '_blank');
         }
 
-        // Copy phone number helper with toast
+        // Copy phone number helper with toast (iOS Safari + Android Chrome)
         function copyPhoneNumber() {
             const numberText = CONFIG_DISPLAY_PHONE;
+            if (navigator.clipboard && window.isSecureContext) {
+                navigator.clipboard.writeText(numberText).then(() => {
+                    showToast(`Bakery mobile number copied (${numberText})!`);
+                }).catch(() => fallbackCopyPhone(numberText));
+            } else {
+                fallbackCopyPhone(numberText);
+            }
+        }
+
+        function fallbackCopyPhone(numberText) {
             const tempInput = document.createElement("textarea");
             tempInput.value = numberText;
+            tempInput.setAttribute("readonly", "");
+            tempInput.style.position = "fixed";
+            tempInput.style.left = "-9999px";
             document.body.appendChild(tempInput);
             tempInput.select();
+            tempInput.setSelectionRange(0, 99999);
             try {
                 document.execCommand("copy");
                 showToast(`Bakery mobile number copied (${numberText})!`);
@@ -591,9 +638,7 @@
             rawLines.forEach(line => {
                 foldVcardLine(line).forEach(part => folded.push(part));
             });
-            return folded.join("
-") + "
-";
+            return folded.join("\r\n") + "\r\n";
         }
 
         function downloadContactCard(event) {
@@ -734,7 +779,7 @@
                     } else {
                         hasTbc = true;
                     }
-                    const safeName = name.replace(/'/g, "\'");
+                    const safeName = name.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
                     const lineLabel = item.unitPrice > 0
                         ? `£${(item.qty * item.unitPrice).toFixed(2)}`
                         : (item.priceStr || "TBC");
@@ -780,14 +825,8 @@
             const lines = entries.map(([name, item]) => `- ${item.qty}x ${name} (${item.priceStr})`);
             const totalText = document.getElementById("basket-total").textContent;
             const dayEl = document.getElementById("basket-pickup-day");
-            const pickupDay = dayEl && dayEl.value ? `
-Preferred day: ${dayEl.value}` : "";
-            const message = `Hi Jodie! I'd like to reserve:
-${lines.join("
-")}
-
-Estimated total: ${totalText}${pickupDay}
-Please let me know collection details!`;
+            const pickupDay = dayEl && dayEl.value ? `\nPreferred day: ${dayEl.value}` : "";
+            const message = `Hi Jodie! I'd like to reserve:\n${lines.join("\n")}\n\nEstimated total: ${totalText}${pickupDay}\nPlease let me know collection details!`;
             window.open(`https://wa.me/${BAKERY_PHONE}?text=${encodeURIComponent(message)}`, "_blank");
         }
 
