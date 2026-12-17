@@ -50,6 +50,7 @@ def load_config() -> dict:
         "display_url": cfg.get("site", "display_url").strip(),
         "whatsapp_number": cfg.get("site", "whatsapp_number").strip(),
         "display_phone": cfg.get("site", "display_phone").strip(),
+        "contact_email": cfg.get("site", "contact_email", fallback="").strip(),
         "sheet_csv_url": cfg.get("sources", "sheet_csv_url").strip(),
         "drive_photos_folder_url": cfg.get("sources", "drive_photos_folder_url").strip(),
     }
@@ -530,6 +531,7 @@ def main() -> None:
         .replace("{{DISPLAY_PHONE}}", cfg["display_phone"])
         .replace("{{DISPLAY_URL}}", cfg["display_url"])
         .replace("{{SITE_URL}}", cfg["site_url"])
+        .replace("{{CONTACT_EMAIL}}", cfg["contact_email"])
         .replace("{{ASSET_VER}}", asset_ver)
     )
 
