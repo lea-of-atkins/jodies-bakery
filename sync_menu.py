@@ -138,6 +138,20 @@ def ensure_template_updates() -> None:
         TEMPLATE_PATH.write_text(updated, encoding="utf-8")
 
 
+def ensure_cname_file(cfg: dict) -> None:
+    """Create or update CNAME for custom domains, or remove it if using default github.io."""
+    cname_path = BASE_DIR / "CNAME"
+    display_url = (cfg.get("display_url") or "").strip()
+    host = display_url.split("/")[0].strip().lower()
+    if not host or host.endswith(".github.io"):
+        if cname_path.exists():
+            cname_path.unlink()
+        return
+    if not cname_path.exists() or cname_path.read_text(encoding="utf-8").strip().lower() != host:
+        cname_path.write_text(host + "\n", encoding="utf-8")
+        print(f"Updated CNAME for custom domain: {host}")
+
+
 def ensure_qr_code(site_url: str) -> Path:
     """Regenerate QR code whenever site_url in config.ini changes."""
     last_url = QR_META_PATH.read_text(encoding="utf-8").strip() if QR_META_PATH.exists() else ""
@@ -469,6 +483,7 @@ def main() -> None:
     cfg = load_config()
     ensure_gitignore()
     ensure_template_updates()
+    ensure_cname_file(cfg)
     ensure_qr_code(cfg["site_url"])
     sync_drive_photos(cfg["drive_photos_folder_url"])
     normalize_images()
