@@ -125,9 +125,9 @@
             </nav>
 
             <div class="flex items-center gap-2 shrink-0">
-                <button id="header-basket-btn" onclick="toggleBasketModal(true)" class="bg-cardBg hover:bg-warmWheat text-earthCharcoal border border-warmWheat px-3.5 py-2 sm:px-5 sm:py-2.5 rounded-full text-xs sm:text-sm font-semibold shadow-sm transition-all flex items-center space-x-1.5 whitespace-nowrap" aria-label="View order basket">
-                    <i class="fa-solid fa-basket-shopping text-terracotta text-xs sm:text-sm shrink-0"></i>
-                    <span>Order (<span id="header-basket-count">0</span>)</span>
+                <button id="header-basket-btn" onclick="toggleBasketModal(true)" class="bg-cardBg hover:bg-warmWheat text-earthCharcoal border border-warmWheat px-3.5 py-2 sm:px-5 sm:py-2.5 rounded-full text-xs sm:text-sm font-semibold shadow-sm transition-all flex items-center space-x-2 whitespace-nowrap" aria-label="View order basket">
+                    <i class="fa-solid fa-basket-shopping text-terracotta text-sm shrink-0"></i>
+                    <span>Order Basket (<span id="header-basket-count">0</span>)</span>
                 </button>
             </div>
         </div>
@@ -466,20 +466,6 @@
         </div>
     </footer>
 
-    <!-- Floating Basket Bar (shows item count, summary preview & total when non-empty) -->
-    <div id="basket-bar" class="fixed left-1/2 -translate-x-1/2 z-40 hidden w-[calc(100%-2rem)] max-w-lg" style="bottom: calc(1rem + env(safe-area-inset-bottom, 0px));">
-        <button onclick="toggleBasketModal(true)" class="w-full bg-earthCharcoal text-stoneBg px-5 py-3.5 rounded-full shadow-2xl border border-warmWheat/30 flex items-center justify-between gap-3 hover:bg-terracotta transition-colors">
-            <span class="flex items-center space-x-2 text-sm font-medium min-w-0">
-                <i class="fa-solid fa-basket-shopping text-softGold shrink-0"></i>
-                <span class="truncate"><strong id="basket-count">0</strong> in order: <span id="basket-summary-text" class="text-stoneBg/85 font-normal"></span></span>
-            </span>
-            <span class="flex items-center space-x-2 text-sm font-bold shrink-0">
-                <span id="basket-total-bar">£0.00</span>
-                <i class="fa-solid fa-chevron-up text-xs"></i>
-            </span>
-        </button>
-    </div>
-
     <!-- Basket Drawer / Modal -->
     <div id="basket-modal" class="fixed inset-0 z-50 hidden bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
         <div class="bg-stoneBg w-full max-w-md rounded-t-3xl sm:rounded-3xl border border-warmWheat shadow-2xl overflow-hidden">
@@ -766,7 +752,7 @@
             saveBasket();
             updateBasketUI();
             if (typeof showToast === "function") {
-                showToast(`${basket[name].qty}x ${name} in order (saved for later)`);
+                showToast(`Added: ${basket[name].qty}x ${name} — open Order Basket at top`);
             }
         }
 
@@ -831,12 +817,6 @@
                 ? "TBC"
                 : `£${totalGBP.toFixed(2)}${hasTbc ? " + TBC" : ""}`;
 
-            const summaryPreview = entries
-                .slice(0, 2)
-                .map(([name, item]) => `${item.qty}× ${name}`)
-                .join(", ") + (entries.length > 2 ? ` +${entries.length - 2} more` : "");
-
-            document.getElementById("basket-count").textContent = totalQty;
             document.getElementById("header-basket-count").textContent = totalQty;
             const headerBtn = document.getElementById("header-basket-btn");
             headerBtn.classList.toggle("bg-terracotta", totalQty > 0);
@@ -845,10 +825,7 @@
             headerBtn.classList.toggle("bg-cardBg", totalQty === 0);
             headerBtn.classList.toggle("text-earthCharcoal", totalQty === 0);
             headerBtn.classList.toggle("border-warmWheat", totalQty === 0);
-            document.getElementById("basket-summary-text").textContent = summaryPreview;
             document.getElementById("basket-total").textContent = totalText;
-            document.getElementById("basket-total-bar").textContent = totalText;
-            document.getElementById("basket-bar").classList.toggle("hidden", totalQty === 0);
             document.getElementById("basket-saved-note").classList.toggle("hidden", !(restoredFromStorage && totalQty > 0));
         }
 
