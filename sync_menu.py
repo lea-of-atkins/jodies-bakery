@@ -234,7 +234,7 @@ def fetch_menu_rows(url: str) -> list[dict]:
     return rows
 
 
-def render_card(row: dict) -> str:
+def render_card(row: dict, asset_ver: str = "") -> str:
     name = html.escape(row.get("Name", "").strip())
     price = html.escape(row.get("Price", "").strip())
     unit_note = html.escape(row.get("Unit_Note", "").strip())
@@ -260,7 +260,8 @@ def render_card(row: dict) -> str:
         badge_html = ""
 
     if photo_stem and (WEB_DIR / f"{photo_stem}.jpg").exists():
-        media_html = f'<img src="images/web/{photo_stem}.jpg" alt="{name}" class="w-full h-full object-cover">'
+        ver_q = f"?v={html.escape(asset_ver)}" if asset_ver else ""
+        media_html = f'<img src="images/web/{photo_stem}.jpg{ver_q}" alt="{name}" class="w-full h-full object-cover">'
     else:
         media_html = f'<i class="fa-solid {icon} text-5xl text-terracotta/60"></i>'
 
@@ -514,7 +515,10 @@ def main() -> None:
         r for r in rows if r.get("Available", "").strip().upper() == "TRUE"
     ]
 
-    cards_html = "\n\n".join(render_card(r) for r in available_rows)
+    from datetime import datetime, timezone
+    asset_ver = datetime.now(timezone.utc).strftime("%Y%m%d%H%M")
+
+    cards_html = "\n\n".join(render_card(r, asset_ver) for r in available_rows)
     template = TEMPLATE_PATH.read_text(encoding="utf-8")
 
     if PLACEHOLDER not in template:
@@ -526,6 +530,7 @@ def main() -> None:
         .replace("{{DISPLAY_PHONE}}", cfg["display_phone"])
         .replace("{{DISPLAY_URL}}", cfg["display_url"])
         .replace("{{SITE_URL}}", cfg["site_url"])
+        .replace("{{ASSET_VER}}", asset_ver)
     )
 
     INDEX_PATH.write_text(output_html, encoding="utf-8")
