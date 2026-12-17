@@ -527,25 +527,29 @@
                         <span class="text-xs uppercase tracking-widest text-sageGreen font-bold block mb-2">Dedicated Bakery Line</span>
                         <h3 class="font-serif text-2xl sm:text-3xl font-bold text-stoneBg mb-4">Ready to reserve your fresh bakes?</h3>
                         <p class="text-stoneBg/80 text-sm sm:text-base mb-8">
-                            Click below to open WhatsApp directly with Jodie, copy our number, or scan the QR code to open the menu on another phone without keying in a web address.
+                            Click below to open WhatsApp directly with Jodie, copy our number, save our contact card to your phone, or scan the QR code to open the menu on another device.
                         </p>
 
-                        <div class="flex flex-col sm:flex-row items-center md:justify-start justify-center gap-4">
-                            <a href="https://wa.me/447356233828?text=Hi%20Jodie,%20I'd%20like%20to%20reserve%20some%20bakes%20from%20your%20weekly%20menu!" target="_blank" class="w-full sm:w-auto bg-[#25D366] hover:bg-[#20ba5a] text-white px-7 py-4 rounded-full font-semibold text-base shadow-lg transition-all flex items-center justify-center space-x-3">
-                                <i class="fa-brands fa-whatsapp text-2xl"></i>
+                        <div class="flex flex-col sm:flex-row flex-wrap items-center md:justify-start justify-center gap-3">
+                            <a href="https://wa.me/447356233828?text=Hi%20Jodie,%20I'd%20like%20to%20reserve%20some%20bakes%20from%20your%20weekly%20menu!" target="_blank" class="w-full sm:w-auto bg-[#25D366] hover:bg-[#20ba5a] text-white px-6 py-3.5 rounded-full font-semibold text-sm sm:text-base shadow-lg transition-all flex items-center justify-center space-x-2.5">
+                                <i class="fa-brands fa-whatsapp text-xl"></i>
                                 <span>WhatsApp Jodie (+44 7356 233828)</span>
                             </a>
-                            <button onclick="copyPhoneNumber()" class="w-full sm:w-auto bg-white/10 hover:bg-white/20 text-stoneBg border border-white/20 px-6 py-4 rounded-full font-medium text-base transition-all flex items-center justify-center space-x-2">
+                            <button onclick="copyPhoneNumber()" class="w-full sm:w-auto bg-white/10 hover:bg-white/20 text-stoneBg border border-white/20 px-5 py-3.5 rounded-full font-medium text-sm transition-all flex items-center justify-center space-x-2">
                                 <i class="fa-solid fa-copy text-softGold"></i>
                                 <span>Copy Number</span>
                             </button>
+                            <a id="save-contact-link" href="jodies-artisan-bakery.vcf" download="jodies-artisan-bakery.vcf" onclick="downloadContactCard(event)" class="w-full sm:w-auto bg-terracotta/90 hover:bg-terracotta text-white px-5 py-3.5 rounded-full font-medium text-sm shadow transition-all flex items-center justify-center space-x-2">
+                                <i class="fa-solid fa-address-card"></i>
+                                <span>Save Contact (.vcf)</span>
+                            </a>
                         </div>
                     </div>
 
                     <div class="md:col-span-2 flex flex-col items-center justify-center bg-stoneBg text-earthCharcoal rounded-2xl p-5 shadow-lg border border-warmWheat/50">
                         <span class="text-[11px] uppercase tracking-widest text-terracotta font-bold mb-3">Scan to Open Menu</span>
                         <div class="w-36 h-36 bg-white p-2 rounded-xl border border-warmWheat flex items-center justify-center">
-                            <img src="jodies-bakery-qrcode.png" alt="Scan QR code to open Jodie's Artisan Bakery menu" class="w-full h-full object-contain">
+                            <img id="menu-qr-img" src="jodies-bakery-qrcode.png" alt="Scan QR code to open Jodie's Artisan Bakery menu" class="w-full h-full object-contain">
                         </div>
                         <p class="text-[11px] text-earthCharcoal/75 mt-3 text-center leading-snug">
                             Point another phone's camera here to open the live menu without keying in a web address.
@@ -722,6 +726,93 @@
             }, 3500);
         }
 
+        // Zero-server vCard 3.0 generator using live page URL, phone & on-page QR image
+        function foldVcardLine(line, limit = 75) {
+            if (line.length <= limit) return [line];
+            const out = [];
+            let cur = "";
+            for (const ch of line) {
+                if ((cur + ch).length > limit) {
+                    out.push(cur);
+                    cur = " " + ch;
+                } else {
+                    cur += ch;
+                }
+            }
+            if (cur) out.push(cur);
+            return out;
+        }
+
+        function buildContactVcard() {
+            const liveUrl = window.location.href.split("#")[0] || "https://lea-of-atkins.github.io/jodies-bakery/";
+            const qrImg = document.getElementById("menu-qr-img");
+            let qrDataUri = "";
+            try {
+                if (qrImg && qrImg.complete && qrImg.naturalWidth > 0) {
+                    const canvas = document.createElement("canvas");
+                    canvas.width = qrImg.naturalWidth;
+                    canvas.height = qrImg.naturalHeight;
+                    const ctx = canvas.getContext("2d");
+                    ctx.drawImage(qrImg, 0, 0);
+                    qrDataUri = canvas.toDataURL("image/png");
+                }
+            } catch (_) {
+                // Canvas toDataURL may be tainted on cross-origin/file loads; fall back cleanly
+                qrDataUri = "";
+            }
+
+            const noteParts = [
+                "Whole-food, slow-fermented sourdoughs & scratch bakes in Dudley (Mon-Thu before Thu PM campervan trips).",
+                "WhatsApp: +44 7356 233828",
+                "Menu: " + liveUrl
+            ];
+            if (qrDataUri) {
+                noteParts.push("QR Image: " + qrDataUri);
+            }
+
+            const rawLines = [
+                "BEGIN:VCARD",
+                "VERSION:3.0",
+                "N:Bakery;Jodie's Artisan;;;",
+                "FN:Jodie's Artisan Bakery",
+                "ORG:Jodie's Artisan Bakery",
+                "TITLE:Small-Batch Whole Food Micro-Bakery (Mon-Thu)",
+                "TEL;TYPE=CELL,VOICE,PREF:+447356233828",
+                "URL:" + liveUrl,
+                "ADR;TYPE=WORK:;;Dudley;West Midlands;;;United Kingdom",
+                "NOTE:" + noteParts.join(" | "),
+                "END:VCARD"
+            ];
+
+            const folded = [];
+            rawLines.forEach(line => {
+                foldVcardLine(line).forEach(part => folded.push(part));
+            });
+            return folded.join("
+") + "
+";
+        }
+
+        function downloadContactCard(event) {
+            try {
+                const vcfContent = buildContactVcard();
+                const blob = new Blob([vcfContent], { type: "text/vcard;charset=utf-8" });
+                const url = URL.createObjectURL(blob);
+                const tempA = document.createElement("a");
+                tempA.href = url;
+                tempA.download = "jodies-artisan-bakery.vcf";
+                document.body.appendChild(tempA);
+                tempA.click();
+                document.body.removeChild(tempA);
+                setTimeout(() => URL.revokeObjectURL(url), 1500);
+                if (event) event.preventDefault();
+                showToast("Contact card (.vcf) ready to save!");
+            } catch (_) {
+                // If Blob download is blocked in a restricted webview, allow standard href link fallback
+                showToast("Opening contact card...");
+            }
+        }
+
         // Lightweight persistent basket (localStorage primary + cookie fallback, 7-day expiry)
         const BASKET_STORAGE_KEY = "jodies_bakery_basket_v1";
         const BASKET_COOKIE_NAME = "jodies_bakery_basket";
@@ -841,7 +932,7 @@
                     } else {
                         hasTbc = true;
                     }
-                    const safeName = name.replace(/'/g, "\\'");
+                    const safeName = name.replace(/'/g, "\'");
                     const lineLabel = item.unitPrice > 0
                         ? `£${(item.qty * item.unitPrice).toFixed(2)}`
                         : (item.priceStr || "TBC");
@@ -886,7 +977,12 @@
 
             const lines = entries.map(([name, item]) => `- ${item.qty}x ${name} (${item.priceStr})`);
             const totalText = document.getElementById("basket-total").textContent;
-            const message = `Hi Jodie! I'd like to reserve:\n${lines.join("\n")}\n\nEstimated total: ${totalText}\nPlease let me know collection details!`;
+            const message = `Hi Jodie! I'd like to reserve:
+${lines.join("
+")}
+
+Estimated total: ${totalText}
+Please let me know collection details!`;
             window.open(`https://wa.me/${BAKERY_PHONE}?text=${encodeURIComponent(message)}`, "_blank");
         }
 
