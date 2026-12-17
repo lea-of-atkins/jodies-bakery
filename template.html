@@ -319,9 +319,9 @@
 
                 <div class="bg-white/5 border border-white/10 p-8 rounded-2xl relative">
                     <div class="absolute -top-4 -left-4 w-10 h-10 rounded-full bg-terracotta text-white font-serif font-bold flex items-center justify-center text-lg shadow-md">2</div>
-                    <h3 class="font-serif text-xl font-bold mb-3 text-stoneBg mt-2">Send via WhatsApp or Text</h3>
+                    <h3 class="font-serif text-xl font-bold mb-3 text-stoneBg mt-2">Send via WhatsApp, Text or Email</h3>
                     <p class="text-stoneBg/70 text-sm leading-relaxed">
-                        Open your order or use the buttons below to message Jodie directly with your items and optional preferred bake day (Mon–Thu). Local & partner enquiries welcome.
+                        Open your order or use the contact buttons below to send Jodie your items and optional preferred bake day (Mon–Thu) by WhatsApp, text, or email. Local &amp; partner enquiries welcome.
                     </p>
                 </div>
 
@@ -367,7 +367,7 @@
                             </button>
                         </div>
                         <p id="desktop-channel-hint" class="text-xs text-stoneBg/65 mt-4">
-                            On desktop without WhatsApp? Use <a href="#menu" class="underline hover:text-softGold">Add to Order</a> to build a list, or <a href="#about" class="underline hover:text-softGold">check Dudley collection days</a>.<span id="desktop-email-hint-extra" class="hidden"> Email is also available for orders & partner enquiries.</span>
+                            On desktop without WhatsApp? Use <a href="#menu" class="underline hover:text-softGold">Add to Order</a> to build a list, or <a href="#about" class="underline hover:text-softGold">check Dudley collection days</a>.<span id="desktop-email-hint-extra" class="hidden"> Email is also available for orders &amp; partner enquiries.</span>
                         </p>
                     </div>
 
@@ -432,7 +432,7 @@
                             <i class="fa-solid fa-van-shuttle text-sageGreen mt-1"></i>
                             <div>
                                 <strong class="block text-earthCharcoal">Baking Schedule (Mon–Thu)</strong>
-                                <span class="text-xs text-earthCharcoal/70">Fresh bakes emerging Monday through Thursday. Thursdays PM we pack up the campervan for adventures! <a href="#howitworks" class="underline text-terracotta hover:text-earthCharcoal font-medium">See how to order →</a></span>
+                                <span class="text-xs text-earthCharcoal/70">Fresh bakes emerging Monday through Thursday. Thursdays PM we pack up the campervan for adventures! <a href="#howitworks" class="underline text-terracotta hover:text-earthCharcoal font-medium">See how to order &rarr;</a></span>
                             </div>
                         </li>
                     </ul>
@@ -516,7 +516,7 @@
                     <i class="fa-brands fa-whatsapp text-lg"></i>
                     <span>Send Order via WhatsApp</span>
                 </button>
-                <button id="basket-email-btn" onclick="sendBasketViaEmail()" class="hidden w-full bg-earthCharcoal hover:bg-terracotta text-stoneBg py-3 rounded-full font-medium text-sm shadow transition-colors flex items-center justify-center space-x-2">
+                <button id="basket-email-btn" onclick="sendBasketViaEmail()" class="hidden w-full bg-terracotta hover:bg-terracotta/90 text-white py-3.5 rounded-full font-semibold text-sm shadow-md transition-colors flex items-center justify-center space-x-2">
                     <i class="fa-solid fa-envelope text-sm"></i>
                     <span>Send Order via Email</span>
                 </button>
@@ -802,7 +802,7 @@
 
             const itemsContainer = document.getElementById("basket-items");
             if (entries.length === 0) {
-                itemsContainer.innerHTML = '<p class="text-center text-earthCharcoal/60 py-6">Your order is empty.</p>';
+                itemsContainer.innerHTML = '<div class="text-center py-6 space-y-3"><p class="text-earthCharcoal/65">Your order is empty.</p><a href="#menu" onclick="toggleBasketModal(false)" class="inline-flex items-center space-x-1.5 text-xs font-semibold text-terracotta underline hover:text-earthCharcoal"><span>Browse weekly bakes</span><span>&rarr;</span></a></div>';
             } else {
                 itemsContainer.innerHTML = entries.map(([name, item]) => {
                     totalQty += item.qty;
@@ -885,9 +885,12 @@
 
         function sendBasketViaEmail() {
             const addr = getCleanContactEmail();
-            if (!addr) return;
             const message = buildOrderSummaryText();
             if (!message) return;
+            if (!addr) {
+                copyBasketOrderText();
+                return;
+            }
             const subject = "Jodie's Artisan Bakery - Bake Order Enquiry";
             const mailtoHref = "mailto:" + encodeURIComponent(addr) + "?subject=" + encodeURIComponent(subject) + "&body=" + encodeURIComponent(message);
             window.location.href = mailtoHref;
@@ -895,7 +898,10 @@
 
         function openDirectEmail() {
             const addr = getCleanContactEmail();
-            if (!addr) return;
+            if (!addr) {
+                copyPhoneNumber();
+                return;
+            }
             const subject = "Jodie's Artisan Bakery - Enquiry";
             const body = "Hi Jodie,\n\nI'd like to get in touch regarding bakes / local enquiries.\n";
             const mailtoHref = "mailto:" + encodeURIComponent(addr) + "?subject=" + encodeURIComponent(subject) + "&body=" + encodeURIComponent(body);
