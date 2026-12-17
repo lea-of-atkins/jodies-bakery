@@ -88,7 +88,11 @@
                 <a href="#about" class="hover:text-terracotta transition-colors">Our Kitchen</a>
             </nav>
 
-            <div class="shrink-0">
+            <div class="flex items-center gap-2 shrink-0">
+                <button id="header-basket-btn" onclick="toggleBasketModal(true)" class="hidden bg-cardBg hover:bg-warmWheat text-earthCharcoal border border-warmWheat px-3 py-2 sm:px-3.5 sm:py-2.5 rounded-full text-xs sm:text-sm font-semibold shadow-sm transition-all flex items-center space-x-1.5 whitespace-nowrap" aria-label="View order basket">
+                    <i class="fa-solid fa-basket-shopping text-terracotta text-xs sm:text-sm shrink-0"></i>
+                    <span>Order (<span id="header-basket-count">0</span>)</span>
+                </button>
                 <a href="#howitworks" class="bg-terracotta hover:bg-terracotta/90 text-white px-3 py-2 sm:px-5 sm:py-2.5 rounded-full text-xs sm:text-sm font-medium shadow-md hover:shadow-lg transition-all flex items-center space-x-1.5 sm:space-x-2 whitespace-nowrap">
                     <i class="fa-brands fa-whatsapp text-sm sm:text-base shrink-0"></i>
                     <span>Order via WhatsApp</span>
@@ -301,7 +305,7 @@
                         <span class="text-xs uppercase tracking-widest text-sageGreen font-bold block mb-2">Dedicated Bakery Line</span>
                         <h3 class="font-serif text-2xl sm:text-3xl font-bold text-stoneBg mb-4">Ready to reserve your fresh bakes?</h3>
                         <p class="text-stoneBg/80 text-sm sm:text-base mb-8">
-                            Click below to open WhatsApp directly with Jodie, copy our number, or scan the QR code to open the menu on another phone without typing a web address.
+                            Click below to open WhatsApp directly with Jodie, copy our number, or scan the QR code to open the menu on another phone without keying in a web address.
                         </p>
 
                         <div class="flex flex-col sm:flex-row items-center md:justify-start justify-center gap-4">
@@ -411,6 +415,49 @@
         </div>
     </footer>
 
+    <!-- Floating Basket Bar (shows item count, summary preview & total when non-empty) -->
+    <div id="basket-bar" class="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 hidden w-[calc(100%-2rem)] max-w-lg">
+        <button onclick="toggleBasketModal(true)" class="w-full bg-earthCharcoal text-stoneBg px-5 py-3.5 rounded-full shadow-2xl border border-warmWheat/30 flex items-center justify-between gap-3 hover:bg-terracotta transition-colors">
+            <span class="flex items-center space-x-2 text-sm font-medium min-w-0">
+                <i class="fa-solid fa-basket-shopping text-softGold shrink-0"></i>
+                <span class="truncate"><strong id="basket-count">0</strong> in order: <span id="basket-summary-text" class="text-stoneBg/85 font-normal"></span></span>
+            </span>
+            <span class="flex items-center space-x-2 text-sm font-bold shrink-0">
+                <span id="basket-total-bar">£0.00</span>
+                <i class="fa-solid fa-chevron-up text-xs"></i>
+            </span>
+        </button>
+    </div>
+
+    <!-- Basket Drawer / Modal -->
+    <div id="basket-modal" class="fixed inset-0 z-50 hidden bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+        <div class="bg-stoneBg w-full max-w-md rounded-t-3xl sm:rounded-3xl border border-warmWheat shadow-2xl overflow-hidden">
+            <div class="flex items-center justify-between px-6 py-4 border-b border-warmWheat/60 bg-cardBg/60">
+                <div>
+                    <h3 class="font-serif text-lg font-bold text-earthCharcoal">Your Bake Order</h3>
+                    <p id="basket-saved-note" class="text-[11px] text-sageGreen font-medium hidden">Saved on this device until checkout or cleared</p>
+                </div>
+                <button onclick="toggleBasketModal(false)" class="text-earthCharcoal/60 hover:text-terracotta text-lg" aria-label="Close basket">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+            <div id="basket-items" class="px-6 py-4 max-h-72 overflow-y-auto space-y-3 text-sm"></div>
+            <div class="px-6 py-4 border-t border-warmWheat/60 bg-cardBg/40 space-y-3">
+                <div class="flex items-center justify-between font-bold text-earthCharcoal">
+                    <span>Estimated Total</span>
+                    <span id="basket-total">£0.00</span>
+                </div>
+                <button onclick="sendBasketViaWhatsApp()" class="w-full bg-[#25D366] hover:bg-[#20ba5a] text-white py-3.5 rounded-full font-semibold text-sm shadow-md flex items-center justify-center space-x-2">
+                    <i class="fa-brands fa-whatsapp text-lg"></i>
+                    <span>Send Order via WhatsApp</span>
+                </button>
+                <button onclick="clearBasket()" class="w-full text-xs text-earthCharcoal/60 hover:text-terracotta py-1">
+                    Clear Order
+                </button>
+            </div>
+        </div>
+    </div>
+
     <!-- Interactive Script -->
     <script>
         // Set dynamic year in footer
@@ -451,6 +498,181 @@
                 toast.classList.remove('translate-y-0', 'opacity-100');
                 toast.classList.add('translate-y-20', 'opacity-0');
             }, 3500);
+        }
+
+        // Lightweight persistent basket (localStorage primary + cookie fallback, 7-day expiry)
+        const BASKET_STORAGE_KEY = "jodies_bakery_basket_v1";
+        const BASKET_COOKIE_NAME = "jodies_bakery_basket";
+        const BAKERY_PHONE = "447356233828";
+        const basket = {};
+        let restoredFromStorage = false;
+
+        function writeBasketCookie(encodedJson) {
+            try {
+                const maxAge = 60 * 60 * 24 * 7;
+                document.cookie = `${BASKET_COOKIE_NAME}=${encodeURIComponent(encodedJson)}; max-age=${maxAge}; path=/; SameSite=Lax`;
+            } catch (_) {}
+        }
+
+        function readBasketCookie() {
+            try {
+                const prefix = BASKET_COOKIE_NAME + "=";
+                const parts = document.cookie ? document.cookie.split(";") : [];
+                for (let p of parts) {
+                    p = p.trim();
+                    if (p.indexOf(prefix) === 0) {
+                        return decodeURIComponent(p.substring(prefix.length));
+                    }
+                }
+            } catch (_) {}
+            return "";
+        }
+
+        function clearBasketPersistence() {
+            try { localStorage.removeItem(BASKET_STORAGE_KEY); } catch (_) {}
+            try { document.cookie = `${BASKET_COOKIE_NAME}=; max-age=0; path=/; SameSite=Lax`; } catch (_) {}
+        }
+
+        function saveBasket() {
+            try {
+                const compact = {};
+                for (const [k, v] of Object.entries(basket)) {
+                    compact[k] = { q: v.qty, p: v.priceStr };
+                }
+                const raw = JSON.stringify(compact);
+                if (raw.length > 3500) return;
+                try { localStorage.setItem(BASKET_STORAGE_KEY, raw); } catch (_) {}
+                writeBasketCookie(raw);
+            } catch (_) {}
+        }
+
+        function parsePrice(priceStr) {
+            const match = String(priceStr || "").replace(",", ".").match(/(\d+(?:\.\d+)?)/);
+            return match ? parseFloat(match[1]) : 0;
+        }
+
+        function loadBasket() {
+            let raw = "";
+            try { raw = localStorage.getItem(BASKET_STORAGE_KEY) || ""; } catch (_) {}
+            if (!raw) raw = readBasketCookie();
+            if (!raw) return;
+            try {
+                const parsed = JSON.parse(raw);
+                if (!parsed || typeof parsed !== "object") return;
+                for (const [name, entry] of Object.entries(parsed)) {
+                    const qty = parseInt(entry && entry.q, 10);
+                    const priceStr = String((entry && entry.p) || "").slice(0, 60);
+                    if (typeof name === "string" && name.length > 0 && name.length <= 120 && qty > 0 && qty <= 99) {
+                        basket[name] = { qty: qty, priceStr: priceStr, unitPrice: parsePrice(priceStr) };
+                        restoredFromStorage = true;
+                    }
+                }
+            } catch (_) {}
+        }
+
+        function addToBasket(name, priceStr) {
+            if (!basket[name]) {
+                basket[name] = { qty: 0, priceStr: priceStr, unitPrice: parsePrice(priceStr) };
+            }
+            basket[name].qty += 1;
+            saveBasket();
+            updateBasketUI();
+            if (typeof showToast === "function") {
+                showToast(`${basket[name].qty}x ${name} in order (saved for later)`);
+            }
+        }
+
+        function changeQty(name, delta) {
+            if (!basket[name]) return;
+            basket[name].qty += delta;
+            if (basket[name].qty <= 0) delete basket[name];
+            saveBasket();
+            updateBasketUI();
+        }
+
+        function clearBasket() {
+            Object.keys(basket).forEach(k => delete basket[k]);
+            restoredFromStorage = false;
+            clearBasketPersistence();
+            updateBasketUI();
+            toggleBasketModal(false);
+        }
+
+        function toggleBasketModal(open) {
+            document.getElementById("basket-modal").classList.toggle("hidden", !open);
+        }
+
+        function updateBasketUI() {
+            const entries = Object.entries(basket);
+            let totalQty = 0;
+            let totalGBP = 0;
+            let hasTbc = false;
+
+            const itemsContainer = document.getElementById("basket-items");
+            if (entries.length === 0) {
+                itemsContainer.innerHTML = '<p class="text-center text-earthCharcoal/60 py-6">Your order is empty.</p>';
+            } else {
+                itemsContainer.innerHTML = entries.map(([name, item]) => {
+                    totalQty += item.qty;
+                    if (item.unitPrice > 0) {
+                        totalGBP += item.qty * item.unitPrice;
+                    } else {
+                        hasTbc = true;
+                    }
+                    const safeName = name.replace(/'/g, "\\'");
+                    const lineLabel = item.unitPrice > 0
+                        ? `£${(item.qty * item.unitPrice).toFixed(2)}`
+                        : (item.priceStr || "TBC");
+                    return `
+                        <div class="flex items-center justify-between gap-2 pb-3 border-b border-warmWheat/40 last:border-0 last:pb-0">
+                            <div class="min-w-0">
+                                <p class="font-semibold text-earthCharcoal truncate">${name}</p>
+                                <p class="text-xs text-earthCharcoal/65">${item.priceStr}</p>
+                            </div>
+                            <div class="flex items-center space-x-2 shrink-0">
+                                <button onclick="changeQty('${safeName}', -1)" class="w-7 h-7 rounded-full border border-warmWheat text-earthCharcoal hover:bg-warmWheat/50">-</button>
+                                <span class="w-5 text-center font-semibold">${item.qty}</span>
+                                <button onclick="changeQty('${safeName}', 1)" class="w-7 h-7 rounded-full border border-warmWheat text-earthCharcoal hover:bg-warmWheat/50">+</button>
+                                <span class="w-14 text-right font-semibold text-terracotta">${lineLabel}</span>
+                            </div>
+                        </div>`;
+                }).join("");
+            }
+
+            const totalText = hasTbc && totalGBP === 0
+                ? "TBC"
+                : `£${totalGBP.toFixed(2)}${hasTbc ? " + TBC" : ""}`;
+
+            const summaryPreview = entries
+                .slice(0, 2)
+                .map(([name, item]) => `${item.qty}× ${name}`)
+                .join(", ") + (entries.length > 2 ? ` +${entries.length - 2} more` : "");
+
+            document.getElementById("basket-count").textContent = totalQty;
+            document.getElementById("header-basket-count").textContent = totalQty;
+            document.getElementById("header-basket-btn").classList.toggle("hidden", totalQty === 0);
+            document.getElementById("basket-summary-text").textContent = summaryPreview;
+            document.getElementById("basket-total").textContent = totalText;
+            document.getElementById("basket-total-bar").textContent = totalText;
+            document.getElementById("basket-bar").classList.toggle("hidden", totalQty === 0);
+            document.getElementById("basket-saved-note").classList.toggle("hidden", !(restoredFromStorage && totalQty > 0));
+        }
+
+        function sendBasketViaWhatsApp() {
+            const entries = Object.entries(basket);
+            if (entries.length === 0) return;
+
+            const lines = entries.map(([name, item]) => `- ${item.qty}x ${name} (${item.priceStr})`);
+            const totalText = document.getElementById("basket-total").textContent;
+            const message = `Hi Jodie! I'd like to reserve:\n${lines.join("\n")}\n\nEstimated total: ${totalText}\nPlease let me know collection details!`;
+            window.open(`https://wa.me/${BAKERY_PHONE}?text=${encodeURIComponent(message)}`, "_blank");
+        }
+
+        loadBasket();
+        updateBasketUI();
+        if (restoredFromStorage && Object.keys(basket).length > 0 && typeof showToast === "function") {
+            const count = Object.values(basket).reduce((acc, v) => acc + v.qty, 0);
+            showToast(`Restored ${count} saved item(s) in your order`);
         }
     </script>
 </body>
