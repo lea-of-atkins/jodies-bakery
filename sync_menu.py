@@ -1,3 +1,4 @@
+import configparser
 import csv
 import html
 import io
@@ -14,19 +15,13 @@ from reportlab.lib.units import mm
 from reportlab.lib.utils import simpleSplit
 from reportlab.pdfgen import canvas
 
-# Published Google Sheet CSV URL (File -> Share -> Publish to web -> Menu -> CSV)
-SHEET_CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vTWSkuOn8vnauMN7bNMJD63rPk2gkAD6rU9yI6vwxoqzrFigH1GZ0AiM9J217Y6Fo6bcMFU56DDAl3H/pub?output=csv"
-
-# Shared Google Drive "Photos" folder URL to auto-download photos into images/raw
-DRIVE_PHOTOS_FOLDER_URL = "https://drive.google.com/drive/folders/1aMqjr-kh1Gh3E2OBej1KyStRwqMq5Diu?usp=sharing"
-
-SITE_URL = "https://lea-of-atkins.github.io/jodies-bakery/"
-
 BASE_DIR = Path("/home/leaandjodie/workspace/jodies-bakery")
+CONFIG_PATH = BASE_DIR / "config.ini"
 TEMPLATE_PATH = BASE_DIR / "template.html"
 INDEX_PATH = BASE_DIR / "index.html"
 PDF_PATH = BASE_DIR / "order_slips_a4.pdf"
 QR_PATH = BASE_DIR / "jodies-bakery-qrcode.png"
+QR_META_PATH = BASE_DIR / ".qr_url"
 GITIGNORE_PATH = BASE_DIR / ".gitignore"
 
 RAW_DIR = BASE_DIR / "images" / "raw"
@@ -41,7 +36,23 @@ GITIGNORE_ENTRIES = [
     "order_slips_a4.pdf",
     "sync.log",
     "__pycache__/",
+    ".qr_url",
 ]
+
+
+def load_config() -> dict:
+    cfg = configparser.ConfigParser()
+    if not CONFIG_PATH.exists():
+        raise FileNotFoundError(f"Missing {CONFIG_PATH}. Create config.ini first.")
+    cfg.read(CONFIG_PATH, encoding="utf-8")
+    return {
+        "site_url": cfg.get("site", "site_url").strip(),
+        "display_url": cfg.get("site", "display_url").strip(),
+        "whatsapp_number": cfg.get("site", "whatsapp_number").strip(),
+        "display_phone": cfg.get("site", "display_phone").strip(),
+        "sheet_csv_url": cfg.get("sources", "sheet_csv_url").strip(),
+        "drive_photos_folder_url": cfg.get("sources", "drive_photos_folder_url").strip(),
+    }
 
 
 def format_macros(raw_macros: str) -> str:
@@ -57,7 +68,6 @@ def format_macros(raw_macros: str) -> str:
 
 
 def format_price_unit(price: str, unit_note: str) -> str:
-    """Format price and pack/unit note cleanly with consistent spacing."""
     p = re.sub(r"\s+", " ", (price or "").strip())
     u = re.sub(r"\s+", " ", (unit_note or "").strip())
     if not u:
@@ -68,7 +78,6 @@ def format_price_unit(price: str, unit_note: str) -> str:
 
 
 def ensure_gitignore() -> None:
-    """Keep local build/print/raw artifacts out of Git automatically."""
     existing = GITIGNORE_PATH.read_text(encoding="utf-8") if GITIGNORE_PATH.exists() else ""
     lines = set(existing.splitlines())
     missing = [entry for entry in GITIGNORE_ENTRIES if entry not in lines]
@@ -129,43 +138,43 @@ def ensure_template_updates() -> None:
         TEMPLATE_PATH.write_text(updated, encoding="utf-8")
 
 
-def ensure_qr_code() -> Path:
-    """Ensure a high-contrast black-and-white QR code exists for the A4 slips."""
-    if not QR_PATH.exists():
+def ensure_qr_code(site_url: str) -> Path:
+    """Regenerate QR code whenever site_url in config.ini changes."""
+    last_url = QR_META_PATH.read_text(encoding="utf-8").strip() if QR_META_PATH.exists() else ""
+    if not QR_PATH.exists() or last_url != site_url:
         qr = qrcode.QRCode(
             version=2,
             error_correction=qrcode.constants.ERROR_CORRECT_H,
             box_size=10,
             border=2,
         )
-        qr.add_data(SITE_URL)
+        qr.add_data(site_url)
         qr.make(fit=True)
         img = qr.make_image(fill_color="black", back_color="white").convert("L")
         img.save(QR_PATH)
+        QR_META_PATH.write_text(site_url, encoding="utf-8")
+        print(f"QR code regenerated for: {site_url}")
     return QR_PATH
 
 
-def sync_drive_photos() -> None:
-    """Download photos from shared Google Drive Photos folder into images/raw if configured."""
+def sync_drive_photos(folder_url: str) -> None:
     RAW_DIR.mkdir(parents=True, exist_ok=True)
-    if not DRIVE_PHOTOS_FOLDER_URL or "PASTE_" in DRIVE_PHOTOS_FOLDER_URL:
+    if not folder_url or "PASTE_" in folder_url:
         return
-
     try:
         import gdown
 
         gdown.download_folder(
-            url=DRIVE_PHOTOS_FOLDER_URL,
+            url=folder_url,
             output=str(RAW_DIR),
             quiet=True,
             use_cookies=False,
         )
     except Exception as exc:
-        print(f"Warning: Drive photo sync skipped/failed ({exc}); using existing local images/raw.")
+        print(f"Warning: Drive photo sync skipped/failed ({exc}); using local images/raw.")
 
 
 def normalize_images() -> None:
-    """Normalize raw photos into 800x600 web JPEGs and 120x120 slip thumbnails."""
     for folder in (RAW_DIR, WEB_DIR, THUMB_DIR):
         folder.mkdir(parents=True, exist_ok=True)
 
@@ -268,9 +277,9 @@ def render_card(row: dict) -> str:
                         <div class="flex flex-wrap gap-1.5 mb-6">
                             {tags_html}
                         </div>
-                        <button onclick="prepareOrder('{js_name}', '{js_price}')" class="w-full bg-earthCharcoal hover:bg-terracotta text-stoneBg text-sm font-medium py-3 rounded-xl transition-colors flex items-center justify-center space-x-2">
-                            <i class="fa-brands fa-whatsapp"></i>
-                            <span>Reserve This Bake</span>
+                        <button onclick="addToBasket('{js_name}', '{js_price}')" class="w-full bg-earthCharcoal hover:bg-terracotta text-stoneBg text-sm font-medium py-3 rounded-xl transition-colors flex items-center justify-center space-x-2">
+                            <i class="fa-solid fa-basket-shopping text-xs"></i>
+                            <span>Add to Order</span>
                         </button>
                     </div>
                 </div>"""
@@ -283,17 +292,16 @@ def draw_slip(
     w: float,
     h: float,
     rows: list[dict],
+    cfg: dict,
 ) -> None:
     """Draw a clean, consistent 3-up A4 (210x99mm) With Compliments + 2-column Order slip."""
     pad = 4.5 * mm
-    qr_file = ensure_qr_code()
+    qr_file = ensure_qr_code(cfg["site_url"])
 
-    # Header bar
     bar_h = 8.0 * mm
     c.setFillColor(colors.HexColor("#222222"))
     c.rect(x + pad, y + h - pad - bar_h, w - 2 * pad, bar_h, stroke=0, fill=1)
 
-    # Circular "J" Brand Emblem
     emblem_r = 2.8 * mm
     emblem_cx = x + pad + 4.4 * mm
     emblem_cy = y + h - pad - (bar_h / 2)
@@ -303,7 +311,6 @@ def draw_slip(
     c.setFillColor(colors.white)
     c.drawCentredString(emblem_cx, emblem_cy - 1.0 * mm, "J")
 
-    # Brand Name & Subtitle
     c.setFont("Helvetica-Bold", 10.5)
     c.setFillColor(colors.white)
     c.drawString(emblem_cx + emblem_r + 2 * mm, y + h - pad - 5.3 * mm, "Jodie's Artisan Bakery")
@@ -311,7 +318,6 @@ def draw_slip(
     c.setFont("Helvetica", 7.2)
     c.drawRightString(x + w - pad - 2.5 * mm, y + h - pad - 5.3 * mm, "WITH COMPLIMENTS • DUDLEY")
 
-    # Single-line intro across the wide slip
     intro_y = y + h - pad - bar_h - 3.4 * mm
     c.setFont("Helvetica-Oblique", 7.2)
     c.setFillColor(colors.HexColor("#222222"))
@@ -326,7 +332,6 @@ def draw_slip(
     c.setLineWidth(0.6)
     c.line(x + pad, divider_y, x + w - pad, divider_y)
 
-    # 2-column item layout with consistent spacing
     qr_size = 21 * mm
     col_gap = 6 * mm
     usable_w = w - 2 * pad
@@ -358,7 +363,6 @@ def draw_slip(
             photo_stem = Path(row.get("Photo", "").strip()).stem
             thumb_path = THUMB_DIR / f"{photo_stem}.jpg"
 
-            # Tick box aligned cleanly with item title
             box_size = 3.0 * mm
             c.setStrokeColor(colors.black)
             c.setLineWidth(0.8)
@@ -373,7 +377,6 @@ def draw_slip(
                 c.drawImage(str(gs_thumb), text_x, curr_y - 2.3 * mm, width=5.5 * mm, height=5.5 * mm)
                 text_x += 6.8 * mm
 
-            # Item title + clean price/pack note on the left, Qty aligned to right edge of column
             qty_label = "Qty: ___"
             c.setFont("Helvetica", 7.4)
             qty_w = c.stringWidth(qty_label, "Helvetica", 7.4) + 2.0 * mm
@@ -394,7 +397,6 @@ def draw_slip(
                 c.drawString(text_x, line_y, title_lines[1])
                 line_y -= 2.5 * mm
 
-            # Full wrapped ingredients (untruncated)
             max_text_w = (col_x + col_w) - text_x - 1.0 * mm
             c.setFont("Helvetica", 6.5)
             c.setFillColor(colors.HexColor("#444444"))
@@ -403,7 +405,6 @@ def draw_slip(
                 c.drawString(text_x, line_y, line)
                 line_y -= 2.4 * mm
 
-            # Full macronutrients from spreadsheet
             if macros:
                 c.setFont("Helvetica-BoldOblique", 6.3)
                 c.setFillColor(colors.HexColor("#222222"))
@@ -414,7 +415,6 @@ def draw_slip(
 
             curr_y = line_y - 2.0 * mm
 
-    # Bottom-right larger QR code + footer text beside it
     qr_x = x + w - pad - qr_size
     qr_y = y + pad
     c.drawImage(str(qr_file), qr_x, qr_y, width=qr_size, height=qr_size)
@@ -425,18 +425,17 @@ def draw_slip(
     c.drawRightString(text_right_edge, qr_y + 11.5 * mm, "Scan for weekly menu & WhatsApp orders:")
     c.setFont("Helvetica", 6.8)
     c.setFillColor(colors.HexColor("#333333"))
-    c.drawRightString(text_right_edge, qr_y + 6.8 * mm, "lea-of-atkins.github.io/jodies-bakery")
+    c.drawRightString(text_right_edge, qr_y + 6.8 * mm, cfg["display_url"])
     c.setFont("Helvetica-Oblique", 6.8)
     c.drawRightString(text_right_edge, qr_y + 2.2 * mm, "Thank you for supporting local baking!")
 
 
-def generate_order_slips_pdf(rows: list[dict]) -> None:
+def generate_order_slips_pdf(rows: list[dict], cfg: dict) -> None:
     """Generate a single A4 sheet containing 3 horizontal DL slips with dashed cut lines."""
     page_w, page_h = A4
     slip_h = page_h / 3
 
     c = canvas.Canvas(str(PDF_PATH), pagesize=A4)
-
     c.setStrokeColor(colors.HexColor("#CCCCCC"))
     c.setDash(3, 3)
     c.line(0, slip_h, page_w, slip_h)
@@ -444,7 +443,7 @@ def generate_order_slips_pdf(rows: list[dict]) -> None:
     c.setDash()
 
     for idx in range(3):
-        draw_slip(c, 0, idx * slip_h, page_w, slip_h, rows)
+        draw_slip(c, 0, idx * slip_h, page_w, slip_h, rows, cfg)
 
     c.save()
 
@@ -452,10 +451,7 @@ def generate_order_slips_pdf(rows: list[dict]) -> None:
 def push_if_changed() -> None:
     """Stage all non-ignored changes and commit/push automatically if anything changed."""
     subprocess.run(["git", "add", "-A"], cwd=BASE_DIR, check=True)
-    staged = subprocess.run(
-        ["git", "diff", "--cached", "--quiet"],
-        cwd=BASE_DIR,
-    )
+    staged = subprocess.run(["git", "diff", "--cached", "--quiet"], cwd=BASE_DIR)
     if staged.returncode == 0:
         print("No repository changes detected. PDF slips refreshed.")
         return
@@ -470,14 +466,14 @@ def push_if_changed() -> None:
 
 
 def main() -> None:
-    if not SHEET_CSV_URL or "PASTE_" in SHEET_CSV_URL:
-        raise ValueError("Please set SHEET_CSV_URL in sync_menu.py before running.")
-
+    cfg = load_config()
     ensure_gitignore()
     ensure_template_updates()
-    sync_drive_photos()
+    ensure_qr_code(cfg["site_url"])
+    sync_drive_photos(cfg["drive_photos_folder_url"])
     normalize_images()
-    rows = fetch_menu_rows(SHEET_CSV_URL)
+
+    rows = fetch_menu_rows(cfg["sheet_csv_url"])
     available_rows = [
         r for r in rows if r.get("Available", "").strip().upper() == "TRUE"
     ]
@@ -488,8 +484,16 @@ def main() -> None:
     if PLACEHOLDER not in template:
         raise ValueError(f"Placeholder {PLACEHOLDER} not found in template.html")
 
-    INDEX_PATH.write_text(template.replace(PLACEHOLDER, cards_html, 1), encoding="utf-8")
-    generate_order_slips_pdf(available_rows)
+    output_html = (
+        template.replace(PLACEHOLDER, cards_html, 1)
+        .replace("{{WHATSAPP_NUMBER}}", cfg["whatsapp_number"])
+        .replace("{{DISPLAY_PHONE}}", cfg["display_phone"])
+        .replace("{{DISPLAY_URL}}", cfg["display_url"])
+        .replace("{{SITE_URL}}", cfg["site_url"])
+    )
+
+    INDEX_PATH.write_text(output_html, encoding="utf-8")
+    generate_order_slips_pdf(available_rows, cfg)
     push_if_changed()
 
 
