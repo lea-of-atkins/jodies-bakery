@@ -246,11 +246,18 @@ def render_card(row: dict) -> str:
     tags = [html.escape(t.strip()) for t in row.get("Tags", "").split(",") if t.strip()]
 
     price_display = html.escape(format_price_unit(price, unit_note))
-    badge_html = (
-        f'<span class="absolute top-3 right-3 bg-terracotta text-white text-xs px-3 py-1 rounded-full font-medium">{badge}</span>'
-        if badge
-        else ""
-    )
+    badge_lower = badge.lower()
+    is_sold_out = badge_lower == "sold out"
+    is_low_stock = badge_lower == "low stock"
+
+    if is_sold_out:
+        badge_html = f'<span class="absolute top-3 right-3 bg-earthCharcoal text-stoneBg text-xs px-3 py-1 rounded-full font-medium">{badge}</span>'
+    elif is_low_stock:
+        badge_html = f'<span class="absolute top-3 right-3 bg-softGold text-earthCharcoal text-xs px-3 py-1 rounded-full font-semibold">{badge}</span>'
+    elif badge:
+        badge_html = f'<span class="absolute top-3 right-3 bg-terracotta text-white text-xs px-3 py-1 rounded-full font-medium">{badge}</span>'
+    else:
+        badge_html = ""
 
     if photo_stem and (WEB_DIR / f"{photo_stem}.jpg").exists():
         media_html = f'<img src="images/web/{photo_stem}.jpg" alt="{name}" class="w-full h-full object-cover">'
@@ -271,8 +278,25 @@ def render_card(row: dict) -> str:
     js_name = name.replace("'", "\\'")
     js_price = price.replace("'", "\\'")
 
+    if is_sold_out:
+        button_html = (
+            '<button disabled aria-disabled="true" '
+            'class="w-full bg-warmWheat/60 text-earthCharcoal/50 text-sm font-medium py-3 rounded-xl cursor-not-allowed flex items-center justify-center space-x-2">'
+            '<i class="fa-solid fa-circle-xmark text-xs"></i>'
+            '<span>Sold Out</span>'
+            '</button>'
+        )
+    else:
+        button_html = (
+            f'<button onclick="addToBasket(\'{js_name}\', \'{js_price}\')" '
+            'class="w-full bg-earthCharcoal hover:bg-terracotta text-stoneBg text-sm font-medium py-3 rounded-xl transition-colors flex items-center justify-center space-x-2">'
+            '<i class="fa-solid fa-basket-shopping text-xs"></i>'
+            '<span>Add to Order</span>'
+            '</button>'
+        )
+
     return f"""                <!-- {name} -->
-                <div class="bg-cardBg/60 rounded-3xl p-6 border border-warmWheat shadow-sm flex flex-col justify-between hover:shadow-md transition-all">
+                <div class="bg-cardBg/60 rounded-3xl p-6 border border-warmWheat shadow-sm flex flex-col justify-between {'opacity-75' if is_sold_out else 'hover:shadow-md'} transition-all">
                     <div>
                         <div class="relative h-48 rounded-2xl bg-warmWheat/40 overflow-hidden mb-6 flex items-center justify-center border border-warmWheat/60">
                             {media_html}
@@ -291,10 +315,7 @@ def render_card(row: dict) -> str:
                         <div class="flex flex-wrap gap-1.5 mb-6">
                             {tags_html}
                         </div>
-                        <button onclick="addToBasket('{js_name}', '{js_price}')" class="w-full bg-earthCharcoal hover:bg-terracotta text-stoneBg text-sm font-medium py-3 rounded-xl transition-colors flex items-center justify-center space-x-2">
-                            <i class="fa-solid fa-basket-shopping text-xs"></i>
-                            <span>Add to Order</span>
-                        </button>
+                        {button_html}
                     </div>
                 </div>"""
 
