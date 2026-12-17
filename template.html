@@ -294,23 +294,37 @@
                 </div>
             </div>
 
-            <!-- Direct Contact Box -->
-            <div class="bg-gradient-to-r from-cardBg/10 to-white/5 border border-warmWheat/30 rounded-3xl p-8 sm:p-12 text-center max-w-3xl mx-auto backdrop-blur-sm">
-                <span class="text-xs uppercase tracking-widest text-sageGreen font-bold block mb-2">Dedicated Bakery Line</span>
-                <h3 class="font-serif text-2xl sm:text-3xl font-bold text-stoneBg mb-4">Ready to reserve your fresh bakes?</h3>
-                <p class="text-stoneBg/80 text-sm sm:text-base mb-8 max-w-lg mx-auto">
-                    Click below to open WhatsApp directly with Jodie, or save our number for weekly menu drops.
-                </p>
+            <!-- Direct Contact & Shareable QR Box -->
+            <div class="bg-gradient-to-r from-cardBg/10 to-white/5 border border-warmWheat/30 rounded-3xl p-8 sm:p-12 max-w-4xl mx-auto backdrop-blur-sm">
+                <div class="grid md:grid-cols-5 gap-8 items-center">
+                    <div class="md:col-span-3 text-center md:text-left">
+                        <span class="text-xs uppercase tracking-widest text-sageGreen font-bold block mb-2">Dedicated Bakery Line</span>
+                        <h3 class="font-serif text-2xl sm:text-3xl font-bold text-stoneBg mb-4">Ready to reserve your fresh bakes?</h3>
+                        <p class="text-stoneBg/80 text-sm sm:text-base mb-8">
+                            Click below to open WhatsApp directly with Jodie, copy our number, or scan the QR code to open the menu on another phone without typing a web address.
+                        </p>
 
-                <div class="flex flex-col sm:flex-row items-center justify-center gap-4">
-                    <a href="https://wa.me/447356233828?text=Hi%20Jodie,%20I'd%20like%20to%20reserve%20some%20bakes%20from%20your%20weekly%20menu!" target="_blank" class="w-full sm:w-auto bg-[#25D366] hover:bg-[#20ba5a] text-white px-8 py-4 rounded-full font-semibold text-base shadow-lg transition-all flex items-center justify-center space-x-3">
-                        <i class="fa-brands fa-whatsapp text-2xl"></i>
-                        <span>WhatsApp Jodie (+44 7356 233828)</span>
-                    </a>
-                    <button onclick="copyPhoneNumber()" class="w-full sm:w-auto bg-white/10 hover:bg-white/20 text-stoneBg border border-white/20 px-6 py-4 rounded-full font-medium text-base transition-all flex items-center justify-center space-x-2">
-                        <i class="fa-solid fa-copy text-softGold"></i>
-                        <span>Copy Number</span>
-                    </button>
+                        <div class="flex flex-col sm:flex-row items-center md:justify-start justify-center gap-4">
+                            <a href="https://wa.me/447356233828?text=Hi%20Jodie,%20I'd%20like%20to%20reserve%20some%20bakes%20from%20your%20weekly%20menu!" target="_blank" class="w-full sm:w-auto bg-[#25D366] hover:bg-[#20ba5a] text-white px-7 py-4 rounded-full font-semibold text-base shadow-lg transition-all flex items-center justify-center space-x-3">
+                                <i class="fa-brands fa-whatsapp text-2xl"></i>
+                                <span>WhatsApp Jodie (+44 7356 233828)</span>
+                            </a>
+                            <button onclick="copyPhoneNumber()" class="w-full sm:w-auto bg-white/10 hover:bg-white/20 text-stoneBg border border-white/20 px-6 py-4 rounded-full font-medium text-base transition-all flex items-center justify-center space-x-2">
+                                <i class="fa-solid fa-copy text-softGold"></i>
+                                <span>Copy Number</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="md:col-span-2 flex flex-col items-center justify-center bg-stoneBg text-earthCharcoal rounded-2xl p-5 shadow-lg border border-warmWheat/50">
+                        <span class="text-[11px] uppercase tracking-widest text-terracotta font-bold mb-3">Scan to Open Menu</span>
+                        <div class="w-36 h-36 bg-white p-2 rounded-xl border border-warmWheat flex items-center justify-center">
+                            <img src="jodies-bakery-qrcode.png" alt="Scan QR code to open Jodie's Artisan Bakery menu" class="w-full h-full object-contain">
+                        </div>
+                        <p class="text-[11px] text-earthCharcoal/75 mt-3 text-center leading-snug">
+                            Point another phone's camera here to open the live menu without keying in a web address.
+                        </p>
+                    </div>
                 </div>
             </div>
         </div>
