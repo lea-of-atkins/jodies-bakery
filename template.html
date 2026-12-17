@@ -125,14 +125,10 @@
             </nav>
 
             <div class="flex items-center gap-2 shrink-0">
-                <button id="header-basket-btn" onclick="toggleBasketModal(true)" class="hidden bg-cardBg hover:bg-warmWheat text-earthCharcoal border border-warmWheat px-3 py-2 sm:px-3.5 sm:py-2.5 rounded-full text-xs sm:text-sm font-semibold shadow-sm transition-all flex items-center space-x-1.5 whitespace-nowrap" aria-label="View order basket">
+                <button id="header-basket-btn" onclick="toggleBasketModal(true)" class="bg-cardBg hover:bg-warmWheat text-earthCharcoal border border-warmWheat px-3.5 py-2 sm:px-5 sm:py-2.5 rounded-full text-xs sm:text-sm font-semibold shadow-sm transition-all flex items-center space-x-1.5 whitespace-nowrap" aria-label="View order basket">
                     <i class="fa-solid fa-basket-shopping text-terracotta text-xs sm:text-sm shrink-0"></i>
                     <span>Order (<span id="header-basket-count">0</span>)</span>
                 </button>
-                <a href="#howitworks" class="bg-terracotta hover:bg-terracotta/90 text-white px-3 py-2 sm:px-5 sm:py-2.5 rounded-full text-xs sm:text-sm font-medium shadow-md hover:shadow-lg transition-all flex items-center space-x-1.5 sm:space-x-2 whitespace-nowrap">
-                    <i class="fa-brands fa-whatsapp text-sm sm:text-base shrink-0"></i>
-                    <span>Order via WhatsApp</span>
-                </a>
             </div>
         </div>
     </header>
@@ -159,8 +155,8 @@
                     <span>Explore Current Menu</span>
                 </a>
                 <a href="#contact-line" class="w-full sm:w-auto bg-warmWheat/60 hover:bg-warmWheat text-earthCharcoal px-8 py-4 rounded-full font-medium text-base border border-warmWheat transition-all flex items-center justify-center space-x-3">
-                    <i class="fa-solid fa-mobile-screen-button text-terracotta"></i>
-                    <span>Text or Message</span>
+                    <i class="fa-solid fa-envelope-open-text text-terracotta"></i>
+                    <span>Contact &amp; Collection</span>
                 </a>
             </div>
 
@@ -270,7 +266,7 @@
             <div class="text-center max-w-3xl mx-auto mb-16">
                 <span class="text-xs uppercase tracking-widest text-terracotta font-bold block mb-2">Weekly Bakes</span>
                 <h2 class="font-serif text-3xl sm:text-4xl font-bold text-earthCharcoal">Our Signature Creations</h2>
-                <p class="text-earthCharcoal/70 text-sm sm:text-base mt-2">Baked fresh Monday through Thursday in limited quantities. Reserve early via WhatsApp!</p>
+                <p class="text-earthCharcoal/70 text-sm sm:text-base mt-2">Baked fresh Monday through Thursday in limited quantities. Add items to your order below, then send when ready.</p>
                 <div class="w-16 h-0.5 bg-terracotta mx-auto mt-4"></div>
             </div>
 
@@ -802,7 +798,7 @@
 
             const itemsContainer = document.getElementById("basket-items");
             if (entries.length === 0) {
-                itemsContainer.innerHTML = '<div class="text-center py-6 space-y-3"><p class="text-earthCharcoal/65">Your order is empty.</p><a href="#menu" onclick="toggleBasketModal(false)" class="inline-flex items-center space-x-1.5 text-xs font-semibold text-terracotta underline hover:text-earthCharcoal"><span>Browse weekly bakes</span><span>&rarr;</span></a></div>';
+                itemsContainer.innerHTML = '<div class="text-center py-6 space-y-3"><p class="text-earthCharcoal/65">Your order is empty.</p><div class="flex flex-col sm:flex-row items-center justify-center gap-3 text-xs font-semibold"><a href="#menu" onclick="toggleBasketModal(false)" class="text-terracotta underline hover:text-earthCharcoal">Browse weekly bakes &rarr;</a><a href="#contact-line" onclick="toggleBasketModal(false)" class="text-earthCharcoal/75 underline hover:text-terracotta">General &amp; partner enquiries &rarr;</a></div></div>';
             } else {
                 itemsContainer.innerHTML = entries.map(([name, item]) => {
                     totalQty += item.qty;
@@ -842,7 +838,13 @@
 
             document.getElementById("basket-count").textContent = totalQty;
             document.getElementById("header-basket-count").textContent = totalQty;
-            document.getElementById("header-basket-btn").classList.toggle("hidden", totalQty === 0);
+            const headerBtn = document.getElementById("header-basket-btn");
+            headerBtn.classList.toggle("bg-terracotta", totalQty > 0);
+            headerBtn.classList.toggle("text-white", totalQty > 0);
+            headerBtn.classList.toggle("border-terracotta", totalQty > 0);
+            headerBtn.classList.toggle("bg-cardBg", totalQty === 0);
+            headerBtn.classList.toggle("text-earthCharcoal", totalQty === 0);
+            headerBtn.classList.toggle("border-warmWheat", totalQty === 0);
             document.getElementById("basket-summary-text").textContent = summaryPreview;
             document.getElementById("basket-total").textContent = totalText;
             document.getElementById("basket-total-bar").textContent = totalText;
