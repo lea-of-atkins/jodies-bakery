@@ -460,6 +460,7 @@ def render_card(row: dict, asset_ver: str = "", ordering_paused: bool = False) -
     unit_note = html.escape((row.get("Unit_Note") or "").strip())
     badge = html.escape((row.get("Badge") or "").strip())
     description = html.escape((row.get("Description") or "").strip())
+    ingredients = html.escape(re.sub(r"\s+", " ", (row.get("Ingredients") or "").strip()))
     macros = html.escape(format_macros(row.get("Macros", ""), include_partial_note=False))
     icon = html.escape((row.get("Icon") or "fa-bread-slice").strip() or "fa-bread-slice")
     photo_stem = Path((row.get("Photo") or "").strip()).stem
@@ -486,8 +487,15 @@ def render_card(row: dict, asset_ver: str = "", ordering_paused: bool = False) -
         media_html = f'<i class="fa-solid {icon} text-5xl text-terracotta/60"></i>'
 
     macros_html = (
-        f'<p class="text-xs text-sageGreen font-medium mb-4"><i class="fa-solid fa-fire-flame-curved mr-1"></i>{macros}</p>'
+        f'<p class="text-xs text-sageGreen font-medium mb-2"><i class="fa-solid fa-fire-flame-curved mr-1"></i>{macros}</p>'
         if macros
+        else ""
+    )
+
+    ingredients_html = (
+        f'<p class="text-xs text-earthCharcoal/65 leading-relaxed mb-4">'
+        f'<span class="font-semibold text-earthCharcoal/80">Ingredients:</span> {ingredients}</p>'
+        if ingredients
         else ""
     )
 
@@ -531,14 +539,15 @@ def render_card(row: dict, asset_ver: str = "", ordering_paused: bool = False) -
                             {media_html}
                             {badge_html}
                         </div>
-                        <div class="flex justify-between items-start mb-2">
-                            <h3 class="font-serif text-xl font-bold text-earthCharcoal">{name}</h3>
-                            <span class="font-bold text-terracotta text-base">{price_display}</span>
+                        <div class="flex justify-between items-start gap-3 mb-2">
+                            <h3 class="font-serif text-xl font-bold text-earthCharcoal min-w-0">{name}</h3>
+                            <span class="font-bold text-terracotta text-base shrink-0 text-right">{price_display}</span>
                         </div>
                         <p class="text-earthCharcoal/75 text-sm leading-relaxed mb-3">
                             {description}
                         </p>
                         {macros_html}
+                        {ingredients_html}
                     </div>
                     <div>
                         <div class="flex flex-wrap gap-1.5 mb-6">
