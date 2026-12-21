@@ -1,11 +1,16 @@
 import configparser
 import csv
+import hashlib
 import html
+import json
 import io
 import re
 import subprocess
 import sys
+import time
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
+from datetime import datetime, timezone
 from pathlib import Path
 
 import qrcode
@@ -25,6 +30,7 @@ QR_PATH = BASE_DIR / "jodies-bakery-qrcode.png"
 QR_META_PATH = BASE_DIR / ".qr_url"
 GITIGNORE_PATH = BASE_DIR / ".gitignore"
 CACHE_CSV_PATH = BASE_DIR / "menu_cache.csv"
+SYNC_STATE_PATH = BASE_DIR / ".sync_state.json"
 
 RAW_DIR = BASE_DIR / "images" / "raw"
 WEB_DIR = BASE_DIR / "images" / "web"
@@ -56,6 +62,9 @@ def load_config() -> dict:
         "contact_email": cfg.get("site", "contact_email", fallback="").strip(),
         "sheet_csv_url": cfg.get("sources", "sheet_csv_url").strip(),
         "drive_photos_folder_url": cfg.get("sources", "drive_photos_folder_url").strip(),
+        "drive_sync_enabled": cfg.getboolean("sources", "drive_sync_enabled", fallback=True),
+        "drive_timeout_seconds": cfg.getint("sources", "drive_timeout_seconds", fallback=60),
+        "drive_retries": cfg.getint("sources", "drive_retries", fallback=3),
         "ordering_enabled": cfg.getboolean("schedule", "ordering_enabled", fallback=True),
         "pause_start": cfg.get("schedule", "pause_start", fallback="").strip(),
         "pause_end": cfg.get("schedule", "pause_end", fallback="").strip(),
@@ -179,21 +188,82 @@ def ensure_qr_code(site_url: str) -> Path:
     return QR_PATH
 
 
-def sync_drive_photos(folder_url: str) -> None:
+DRIVE_COOLDOWN_PATH = BASE_DIR / ".drive_cooldown.json"
+
+
+def _read_drive_cooldown_until() -> float:
+    if not DRIVE_COOLDOWN_PATH.exists():
+        return 0.0
+    try:
+        data = json.loads(DRIVE_COOLDOWN_PATH.read_text(encoding="utf-8"))
+        return float(data.get("cooldown_until", 0.0))
+    except Exception:
+        return 0.0
+
+
+def _set_drive_cooldown(seconds: int, reason: str) -> None:
+    payload = {
+        "cooldown_until": time.time() + seconds,
+        "reason": reason[:200],
+        "updated_utc": datetime.now(timezone.utc).isoformat(),
+    }
+    DRIVE_COOLDOWN_PATH.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+
+
+def _clear_drive_cooldown() -> None:
+    if DRIVE_COOLDOWN_PATH.exists():
+        try:
+            DRIVE_COOLDOWN_PATH.unlink()
+        except Exception:
+            pass
+
+
+def sync_drive_photos(
+    folder_url: str,
+    timeout_seconds: int = 60,
+    retries: int = 3,
+    enabled: bool = True,
+) -> None:
+    """Always attempt Google Drive folder sync with progressive timeouts and backoff."""
     RAW_DIR.mkdir(parents=True, exist_ok=True)
-    if not folder_url or "PASTE_" in folder_url:
+    if not enabled or not folder_url or "PASTE_" in folder_url:
         return
+
     try:
         import gdown
-
-        gdown.download_folder(
-            url=folder_url,
-            output=str(RAW_DIR),
-            quiet=True,
-            use_cookies=False,
-        )
     except Exception as exc:
-        print(f"Warning: Drive photo sync skipped/failed ({exc}); using local images/raw.")
+        print(f"Warning: gdown unavailable ({exc}); using local images/raw.")
+        return
+
+    backoff_delays = [3, 8, 15, 25]
+    max_timeout = max(timeout_seconds * 2, timeout_seconds + 60)
+
+    for attempt in range(1, retries + 2):
+        # First attempt gets the base timeout; later attempts step up to handle slow Drive responses
+        attempt_timeout = min(int(timeout_seconds * (1 + 0.5 * (attempt - 1))), max_timeout)
+        try:
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                fut = pool.submit(
+                    gdown.download_folder,
+                    url=folder_url,
+                    output=str(RAW_DIR),
+                    quiet=True,
+                    use_cookies=False,
+                    remaining_ok=True,
+                )
+                fut.result(timeout=attempt_timeout)
+            return
+        except FuturesTimeoutError:
+            print(f"Warning: Drive photo sync attempt {attempt} timed out after {attempt_timeout}s.")
+        except Exception as exc:
+            print(f"Warning: Drive photo sync attempt {attempt} failed ({exc}).")
+
+        if attempt <= retries:
+            delay = backoff_delays[min(attempt - 1, len(backoff_delays) - 1)]
+            print(f"Retrying Drive photo sync in {delay}s...")
+            time.sleep(delay)
+
+    print("Warning: Drive photo sync exhausted retries; continuing with existing images/raw.")
 
 
 def normalize_images() -> None:
@@ -636,18 +706,123 @@ def push_if_changed() -> None:
     print("Changes committed and pushed to GitHub automatically.")
 
 
+
+def _sha256_file(path: Path) -> str:
+    if not path.exists() or not path.is_file():
+        return ""
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _photos_fingerprint() -> str:
+    if not RAW_DIR.exists():
+        return ""
+    valid_exts = {".jpg", ".jpeg", ".png", ".webp", ".heic"}
+    entries = []
+    for f in sorted(RAW_DIR.rglob("*")):
+        if f.is_file() and f.suffix.lower() in valid_exts:
+            stat = f.stat()
+            entries.append(f"{f.relative_to(RAW_DIR)}:{stat.st_size}:{int(stat.st_mtime)}")
+    return hashlib.sha256("\n".join(entries).encode("utf-8")).hexdigest()
+
+
+def _load_sync_state() -> dict:
+    if not SYNC_STATE_PATH.exists():
+        return {}
+    try:
+        return json.loads(SYNC_STATE_PATH.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def _save_sync_state(state: dict) -> None:
+    SYNC_STATE_PATH.write_text(json.dumps(state, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+
+def _fetch_raw_csv(url: str, offline_preview: bool = False) -> str:
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            if resp.status != 200:
+                raise RuntimeError(f"HTTP {resp.status} fetching sheet")
+            raw_csv = resp.read().decode("utf-8")
+            CACHE_CSV_PATH.write_text(raw_csv, encoding="utf-8")
+            return raw_csv
+    except Exception as exc:
+        if offline_preview and CACHE_CSV_PATH.exists():
+            print(f"Offline preview: using cached {CACHE_CSV_PATH.name} ({exc})")
+            return CACHE_CSV_PATH.read_text(encoding="utf-8")
+        raise
+
+
+
+def run_quality_checks(output_html: str, available_rows: list[dict], active_banner: dict | None, ordering_paused: bool) -> None:
+    """Quality control guards before writing/pushing index.html."""
+    if not output_html or len(output_html) < 2000:
+        raise RuntimeError("QC failed: rendered index.html is unexpectedly empty or truncated.")
+    if PLACEHOLDER in output_html or BANNER_PLACEHOLDER in output_html:
+        raise RuntimeError("QC failed: unreplaced HTML placeholder remained in index.html.")
+    leftover_tokens = sorted(set(re.findall(r"\{\{[A-Z0-9_]+\}\}", output_html)))
+    if leftover_tokens:
+        raise RuntimeError(f"QC failed: unreplaced config tokens in index.html: {leftover_tokens}")
+    if not available_rows:
+        raise RuntimeError("QC failed: zero available menu items after filtering BANNER/AWAY rows.")
+    if active_banner is not None and 'id="announcement-banner"' not in output_html:
+        raise RuntimeError("QC failed: active banner row did not render #announcement-banner.")
+    if ordering_paused and "Ordering Paused" not in output_html:
+        raise RuntimeError("QC failed: AWAY ordering pause did not disable card buttons.")
+
+
 def main() -> None:
+    force_sync = "--force" in sys.argv
+    offline_preview = "--preview" in sys.argv
+
     cfg = load_config()
     ensure_gitignore()
     ensure_template_updates()
     ensure_cname_file(cfg)
     ensure_qr_code(cfg["site_url"])
-    offline_preview = "--preview" in sys.argv
+
     if not offline_preview:
-        sync_drive_photos(cfg["drive_photos_folder_url"])
+        sync_drive_photos(
+            cfg["drive_photos_folder_url"],
+            timeout_seconds=cfg["drive_timeout_seconds"],
+            retries=cfg["drive_retries"],
+            enabled=cfg["drive_sync_enabled"],
+        )
+
+    raw_csv = _fetch_raw_csv(cfg["sheet_csv_url"], offline_preview=offline_preview)
+    reader = csv.DictReader(io.StringIO(raw_csv))
+    rows = [row for row in reader if row.get("Name", "").strip()]
+    if not rows:
+        raise ValueError("No menu rows found in CSV; aborting to protect index.html")
+
+    current_fp = {
+        "template_sha256": _sha256_file(TEMPLATE_PATH),
+        "config_sha256": _sha256_file(CONFIG_PATH),
+        "script_sha256": _sha256_file(Path(__file__)),
+        "sheet_csv_sha256": hashlib.sha256(raw_csv.encode("utf-8")).hexdigest(),
+        "photos_fp": _photos_fingerprint(),
+        "index_exists": INDEX_PATH.exists(),
+        "pdf_exists": PDF_PATH.exists(),
+    }
+
+    prev_fp = _load_sync_state()
+    unchanged = (
+        not force_sync
+        and not offline_preview
+        and prev_fp
+        and all(prev_fp.get(k) == v for k, v in current_fp.items())
+    )
+    if unchanged:
+        print("No changes in template.html, photos, config, or spreadsheet — sleeping/skipping sync.")
+        return
+
     normalize_images()
 
-    rows = fetch_menu_rows(cfg["sheet_csv_url"], offline_preview=offline_preview)
     active_banner, ordering_paused, pause_message = resolve_banner_and_ordering_state(rows, cfg)
     available_rows = [
         r for r in rows
@@ -656,7 +831,6 @@ def main() -> None:
         and r.get("Available", "").strip().upper() == "TRUE"
     ]
 
-    from datetime import datetime, timezone
     asset_ver = datetime.now(timezone.utc).strftime("%Y%m%d%H%M")
 
     banner_html = render_banner_html(active_banner, asset_ver)
@@ -682,12 +856,17 @@ def main() -> None:
         .replace("{{ORDERING_PAUSE_MESSAGE}}", safe_pause_msg)
     )
 
+    run_quality_checks(output_html, available_rows, active_banner, ordering_paused)
     INDEX_PATH.write_text(output_html, encoding="utf-8")
     generate_order_slips_pdf(available_rows, cfg)
-    if "--preview" in sys.argv:
+
+    if offline_preview:
         print("Preview mode: index.html and order_slips_a4.pdf updated locally (not pushed to GitHub).")
     else:
         push_if_changed()
+        current_fp["index_exists"] = INDEX_PATH.exists()
+        current_fp["pdf_exists"] = PDF_PATH.exists()
+        _save_sync_state(current_fp)
 
 
 if __name__ == "__main__":
