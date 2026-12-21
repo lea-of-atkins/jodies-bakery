@@ -270,11 +270,26 @@
     <!-- Menu Showcase -->
     <section id="menu" class="py-20">
         <div class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div class="text-center max-w-3xl mx-auto mb-16">
+            <div class="text-center max-w-3xl mx-auto mb-10">
                 <span class="text-xs uppercase tracking-widest text-terracotta font-bold block mb-2">Weekly Bakes</span>
                 <h2 class="font-serif text-3xl sm:text-4xl font-bold text-earthCharcoal">Our Signature Creations</h2>
                 <p class="text-earthCharcoal/70 text-sm sm:text-base mt-2">Our biggest sellers are sourdough loaves, granola and flapjacks, joined by small-batch brownies and tea-time bakes. Baked Monday through Wednesday for Tuesday–Thursday local collection.</p>
                 <div class="w-16 h-0.5 bg-terracotta mx-auto mt-4"></div>
+            </div>
+
+            <div id="allergen-notice" class="max-w-4xl mx-auto mb-12 rounded-2xl bg-cardBg/80 border border-warmWheat px-5 py-4 text-left">
+                <div class="flex items-start gap-3">
+                    <i class="fa-solid fa-circle-info text-terracotta mt-0.5 shrink-0"></i>
+                    <div class="text-xs sm:text-sm text-earthCharcoal/85 leading-relaxed space-y-1.5">
+                        <p>
+                            <strong class="text-earthCharcoal">Allergens and shared home kitchen:</strong>
+                            Our bakes are made in a domestic kitchen that handles cereals containing gluten (wheat, oats), milk, eggs, tree nuts (including walnuts and pecans), pulses and dried fruit (which may contain sulphites). Because everything shares surfaces, utensils and ovens, we cannot guarantee any item is free from allergens or cross-contact.
+                        </p>
+                        <p class="text-earthCharcoal/75">
+                            Please check each item's ingredients and ask Jodie before ordering if you have an allergy or intolerance.
+                        </p>
+                    </div>
+                </div>
             </div>
 
             <div class="grid md:grid-cols-2 lg:grid-cols-3 gap-8">
@@ -501,6 +516,10 @@
                 <div class="flex items-center justify-between font-bold text-earthCharcoal">
                     <span>Estimated Total</span>
                     <span id="basket-total">£0.00</span>
+                </div>
+                <div class="rounded-xl bg-stoneBg border border-warmWheat px-3.5 py-2.5 text-[11px] text-earthCharcoal/80 leading-relaxed">
+                    <strong class="text-earthCharcoal">Allergen reminder:</strong>
+                    Shared home kitchen. Gluten, milk, egg, tree nut and other allergens may be present. Confirm any allergy details with Jodie before collection.
                 </div>
                 <div id="basket-paused-note" class="hidden rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-xs text-amber-900 leading-relaxed">
                     <strong class="block mb-0.5"><i class="fa-solid fa-van-shuttle mr-1"></i>Ordering currently paused</strong>
