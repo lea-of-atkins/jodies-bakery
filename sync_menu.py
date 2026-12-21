@@ -98,6 +98,29 @@ def format_macros(raw_macros: str, include_partial_note: bool = False) -> str:
     return text.strip()
 
 
+def format_macro_basis(unit_note: str, item_name: str = "") -> str:
+    """Return an unambiguous per-single-item macro basis matching unit_weight_g."""
+    raw = re.sub(r"\s+", " ", (unit_note or "").strip())
+    lower = raw.lower()
+    name_lower = (item_name or "").strip().lower()
+
+    loaf_match = re.search(r"single loaf\s*\(([^)]+)\)", lower)
+    if loaf_match:
+        return f"Per {loaf_match.group(1)} loaf"
+
+    if "granola" in name_lower or "pouch" in lower:
+        weight_match = re.search(r"(\d+\s*g)", lower)
+        if weight_match:
+            return f"Per {weight_match.group(1).replace(' ', '')} pouch"
+        return "Per single pouch"
+
+    batch_match = re.search(r"batch of\s+(\d+)", lower)
+    if batch_match:
+        return f"Per single item (pack of {batch_match.group(1)})"
+
+    return "Per single item"
+
+
 def format_price_unit(price: str, unit_note: str) -> str:
     p = re.sub(r"\s+", " ", (price or "").strip())
     u = re.sub(r"\s+", " ", (unit_note or "").strip())
@@ -457,16 +480,17 @@ def render_banner_html(banner_row: dict | None, asset_ver: str = "") -> str:
 def render_card(row: dict, asset_ver: str = "", ordering_paused: bool = False) -> str:
     name = html.escape((row.get("Name") or "").strip())
     price = html.escape((row.get("Price") or "").strip())
-    unit_note = html.escape((row.get("Unit_Note") or "").strip())
+    raw_unit_note = (row.get("Unit_Note") or "").strip()
     badge = html.escape((row.get("Badge") or "").strip())
     description = html.escape((row.get("Description") or "").strip())
     ingredients = html.escape(re.sub(r"\s+", " ", (row.get("Ingredients") or "").strip()))
     macros = html.escape(format_macros(row.get("Macros", ""), include_partial_note=False))
+    macro_basis = html.escape(format_macro_basis(raw_unit_note, name))
     icon = html.escape((row.get("Icon") or "fa-bread-slice").strip() or "fa-bread-slice")
     photo_stem = Path((row.get("Photo") or "").strip()).stem
     tags = [html.escape(t.strip()) for t in (row.get("Tags") or "").split(",") if t.strip()]
 
-    price_display = html.escape(format_price_unit(price, unit_note))
+    price_display = html.escape(format_price_unit(price, raw_unit_note))
     badge_lower = badge.lower()
     is_sold_out = badge_lower == "sold out"
     is_low_stock = badge_lower == "low stock"
@@ -487,7 +511,9 @@ def render_card(row: dict, asset_ver: str = "", ordering_paused: bool = False) -
         media_html = f'<i class="fa-solid {icon} text-5xl text-terracotta/60"></i>'
 
     macros_html = (
-        f'<p class="text-xs text-sageGreen font-medium mb-2"><i class="fa-solid fa-fire-flame-curved mr-1"></i>{macros}</p>'
+        f'<p class="text-xs text-sageGreen font-medium mb-2">'
+        f'<i class="fa-solid fa-fire-flame-curved mr-1"></i>'
+        f'<span class="font-semibold">{macro_basis}:</span> {macros}</p>'
         if macros
         else ""
     )
@@ -626,13 +652,16 @@ def draw_slip(
                 break
 
             name = re.sub(r"\s+", " ", (row.get("Name") or "").strip())
-            price_str = format_price_unit(row.get("Price", ""), row.get("Unit_Note", ""))
+            raw_unit_note = (row.get("Unit_Note") or "").strip()
+            price_str = format_price_unit(row.get("Price", ""), raw_unit_note)
             ingredients = re.sub(
                 r"\s+",
                 " ",
                 ((row.get("Ingredients") or "").strip() or (row.get("Tags") or "").strip()),
             )
-            macros = format_macros(row.get("Macros", ""), include_partial_note=False)
+            macros_body = format_macros(row.get("Macros", ""), include_partial_note=False)
+            basis_label = format_macro_basis(raw_unit_note, name)
+            macros = f"{basis_label}: {macros_body}" if macros_body else ""
             photo_stem = Path((row.get("Photo") or "").strip()).stem
             thumb_path = THUMB_DIR / f"{photo_stem}.jpg"
 
