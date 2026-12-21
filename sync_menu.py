@@ -42,6 +42,11 @@ THUMB_DIR = BASE_DIR / "images" / "thumbs"
 PLACEHOLDER = "<!-- MENU_CARDS -->"
 BANNER_PLACEHOLDER = "<!-- ANNOUNCEMENT_BANNER -->"
 
+SINGLE_ITEM_WEIGHT_FALLBACKS = {
+    "flapjacks": "75g",
+    "fruit flapjacks": "75g",
+}
+
 GITIGNORE_ENTRIES = [
     "venv/",
     "images/raw/",
@@ -98,26 +103,52 @@ def format_macros(raw_macros: str, include_partial_note: bool = False) -> str:
     return text.strip()
 
 
-def format_macro_basis(unit_note: str, item_name: str = "") -> str:
-    """Return an unambiguous per-single-item macro basis matching unit_weight_g."""
+def _format_weight_g(raw_weight: str) -> str:
+    cleaned = (raw_weight or "").strip()
+    if not cleaned:
+        return ""
+    try:
+        val = float(cleaned)
+        if val <= 0:
+            return ""
+        return f"{int(round(val))}g" if abs(val - round(val)) < 1e-6 else f"{val:g}g"
+    except ValueError:
+        return cleaned if cleaned.lower().endswith("g") else f"{cleaned}g"
+
+
+def format_macro_basis(unit_note: str, item_name: str = "", unit_weight_g: str = "") -> str:
+    """Return an unambiguous per-single-item macro basis with approx. serving weight."""
     raw = re.sub(r"\s+", " ", (unit_note or "").strip())
     lower = raw.lower()
     name_lower = (item_name or "").strip().lower()
 
+    weight = _format_weight_g(unit_weight_g)
+    if not weight:
+        for key, fallback in SINGLE_ITEM_WEIGHT_FALLBACKS.items():
+            if key in name_lower:
+                weight = fallback
+                break
+
     loaf_match = re.search(r"single loaf\s*\(([^)]+)\)", lower)
     if loaf_match:
-        return f"Per {loaf_match.group(1)} loaf"
+        loaf_wt = weight or loaf_match.group(1).replace(" ", "")
+        return f"Per ~{loaf_wt} loaf"
 
     if "granola" in name_lower or "pouch" in lower:
         weight_match = re.search(r"(\d+\s*g)", lower)
-        if weight_match:
-            return f"Per {weight_match.group(1).replace(' ', '')} pouch"
-        return "Per single pouch"
+        pouch_wt = weight or (weight_match.group(1).replace(" ", "") if weight_match else "")
+        return f"Per ~{pouch_wt} pouch" if pouch_wt else "Per single pouch"
 
     batch_match = re.search(r"batch of\s+(\d+)", lower)
     if batch_match:
-        return f"Per single item (pack of {batch_match.group(1)})"
+        pack_n = batch_match.group(1)
+        noun = "flapjack" if "flapjack" in name_lower else "item"
+        if weight:
+            return f"Per ~{weight} {noun} (pack of {pack_n})"
+        return f"Per single {noun} (pack of {pack_n})"
 
+    if weight:
+        return f"Per ~{weight} serving"
     return "Per single item"
 
 
@@ -485,7 +516,9 @@ def render_card(row: dict, asset_ver: str = "", ordering_paused: bool = False) -
     description = html.escape((row.get("Description") or "").strip())
     ingredients = html.escape(re.sub(r"\s+", " ", (row.get("Ingredients") or "").strip()))
     macros = html.escape(format_macros(row.get("Macros", ""), include_partial_note=False))
-    macro_basis = html.escape(format_macro_basis(raw_unit_note, name))
+    macro_basis = html.escape(
+        format_macro_basis(raw_unit_note, name, row.get("Unit_Weight_g", ""))
+    )
     icon = html.escape((row.get("Icon") or "fa-bread-slice").strip() or "fa-bread-slice")
     photo_stem = Path((row.get("Photo") or "").strip()).stem
     tags = [html.escape(t.strip()) for t in (row.get("Tags") or "").split(",") if t.strip()]
@@ -660,7 +693,7 @@ def draw_slip(
                 ((row.get("Ingredients") or "").strip() or (row.get("Tags") or "").strip()),
             )
             macros_body = format_macros(row.get("Macros", ""), include_partial_note=False)
-            basis_label = format_macro_basis(raw_unit_note, name)
+            basis_label = format_macro_basis(raw_unit_note, name, row.get("Unit_Weight_g", ""))
             macros = f"{basis_label}: {macros_body}" if macros_body else ""
             photo_stem = Path((row.get("Photo") or "").strip()).stem
             thumb_path = THUMB_DIR / f"{photo_stem}.jpg"
@@ -813,6 +846,7 @@ def _load_allergens_map() -> dict[str, dict[str, str]]:
                 mapping[name] = {
                     "codes": (row.get("Allergen_Codes") or "").strip(),
                     "labels": (row.get("Allergen_Labels") or "").strip(),
+                    "unit_weight_g": (row.get("Unit_Weight_g") or "").strip(),
                 }
     return mapping
 
@@ -895,6 +929,8 @@ def main() -> None:
         if key in allergens_map:
             row.setdefault("Allergen_Codes", allergens_map[key]["codes"])
             row.setdefault("Allergen_Labels", allergens_map[key]["labels"])
+            if allergens_map[key].get("unit_weight_g"):
+                row.setdefault("Unit_Weight_g", allergens_map[key]["unit_weight_g"])
     print(f"  [SHEET] Loaded {len(rows)} row(s) from {menu_source.relative_to(BASE_DIR)}.")
 
     current_fp = {

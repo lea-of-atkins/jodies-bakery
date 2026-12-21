@@ -6,6 +6,6 @@
   "menu_source": "data/menu_enriched.csv",
   "pdf_exists": true,
   "photos_fp": "ad70dce97071aab6c1f433c933e24761147b61e69dd138f44a447a109c76d6ee",
-  "script_sha256": "af597122ddb507c5aeabf86d85beadb21fd872bf4e3ff498e3d7ad18d53ae4ea",
+  "script_sha256": "ba9737e76cb24d716f482c26a5d0899c7441a0ce4754533134c895efc2304bf1",
   "template_sha256": "e3e7837dff5b5b06d919761c160b57318c8231ce55bf772694710c257bb71651"
 }
