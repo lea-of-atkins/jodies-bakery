@@ -8,3 +8,7 @@ __pycache__/
 menu_cache.csv
 .sync_state.json
 .drive_cooldown.json
+data/menu_enriched.csv
+data/allergens_summary.csv
+data/menu_cache.csv
+data/.sync_inputs.sha256

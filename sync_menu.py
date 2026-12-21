@@ -21,6 +21,7 @@ from reportlab.lib.utils import simpleSplit
 from reportlab.pdfgen import canvas
 
 BASE_DIR = Path("/home/leaandjodie/workspace/jodies-bakery")
+DATA_DIR = BASE_DIR / "data"
 CONFIG_PATH = BASE_DIR / "config.ini"
 TEMPLATE_PATH = BASE_DIR / "template.html"
 INDEX_PATH = BASE_DIR / "index.html"
@@ -28,7 +29,10 @@ PDF_PATH = BASE_DIR / "order_slips_a4.pdf"
 QR_PATH = BASE_DIR / "jodies-bakery-qrcode.png"
 QR_META_PATH = BASE_DIR / ".qr_url"
 GITIGNORE_PATH = BASE_DIR / ".gitignore"
-CACHE_CSV_PATH = BASE_DIR / "menu_cache.csv"
+ENRICHED_CSV_PATH = DATA_DIR / "menu_enriched.csv"
+ALLERGENS_CSV_PATH = DATA_DIR / "allergens_summary.csv"
+CACHE_CSV_PATH = DATA_DIR / "menu_cache.csv"
+LEGACY_CACHE_CSV_PATH = BASE_DIR / "menu_cache.csv"
 SYNC_STATE_PATH = BASE_DIR / ".sync_state.json"
 DRIVE_COOLDOWN_PATH = BASE_DIR / ".drive_cooldown.json"
 
@@ -47,6 +51,10 @@ GITIGNORE_ENTRIES = [
     "__pycache__/",
     ".qr_url",
     "menu_cache.csv",
+    "data/menu_enriched.csv",
+    "data/allergens_summary.csv",
+    "data/menu_cache.csv",
+    "data/.sync_inputs.sha256",
     ".sync_state.json",
     ".drive_cooldown.json",
 ]
@@ -76,16 +84,18 @@ def load_config() -> dict:
     }
 
 
-def format_macros(raw_macros: str) -> str:
+def format_macros(raw_macros: str, include_partial_note: bool = False) -> str:
     """Ensure Protein, Carbohydrates, and Fat are spelled out in full without abbreviations."""
     text = re.sub(r"\s+", " ", (raw_macros or "").strip())
     if not text:
         return ""
+    if not include_partial_note:
+        text = re.sub(r"\s*\(partial[^)]*\)", "", text, flags=re.IGNORECASE)
     text = re.sub(r"\b(\d+(?:\.\d+)?\s*g)\s+P\b", r"\1 Protein", text)
     text = re.sub(r"\b(\d+(?:\.\d+)?\s*g)\s+C\b", r"\1 Carbohydrates", text)
     text = re.sub(r"\b(\d+(?:\.\d+)?\s*g)\s+F\b", r"\1 Fat", text)
     text = re.sub(r"\bCarbs\b", "Carbohydrates", text, flags=re.IGNORECASE)
-    return text
+    return text.strip()
 
 
 def format_price_unit(price: str, unit_note: str) -> str:
@@ -326,7 +336,7 @@ def resolve_banner_and_ordering_state(rows: list[dict], cfg: dict):
     active_away = None
 
     for row in rows:
-        if row.get("Available", "").strip().upper() != "TRUE":
+        if str(row.get("Available", "")).strip().upper() != "TRUE":
             continue
         if is_away_row(row) and active_away is None:
             active_away = row
@@ -445,15 +455,15 @@ def render_banner_html(banner_row: dict | None, asset_ver: str = "") -> str:
 
 
 def render_card(row: dict, asset_ver: str = "", ordering_paused: bool = False) -> str:
-    name = html.escape(row.get("Name", "").strip())
-    price = html.escape(row.get("Price", "").strip())
-    unit_note = html.escape(row.get("Unit_Note", "").strip())
-    badge = html.escape(row.get("Badge", "").strip())
-    description = html.escape(row.get("Description", "").strip())
-    macros = html.escape(format_macros(row.get("Macros", "")))
-    icon = html.escape(row.get("Icon", "fa-bread-slice").strip() or "fa-bread-slice")
-    photo_stem = Path(row.get("Photo", "").strip()).stem
-    tags = [html.escape(t.strip()) for t in row.get("Tags", "").split(",") if t.strip()]
+    name = html.escape((row.get("Name") or "").strip())
+    price = html.escape((row.get("Price") or "").strip())
+    unit_note = html.escape((row.get("Unit_Note") or "").strip())
+    badge = html.escape((row.get("Badge") or "").strip())
+    description = html.escape((row.get("Description") or "").strip())
+    macros = html.escape(format_macros(row.get("Macros", ""), include_partial_note=False))
+    icon = html.escape((row.get("Icon") or "fa-bread-slice").strip() or "fa-bread-slice")
+    photo_stem = Path((row.get("Photo") or "").strip()).stem
+    tags = [html.escape(t.strip()) for t in (row.get("Tags") or "").split(",") if t.strip()]
 
     price_display = html.escape(format_price_unit(price, unit_note))
     badge_lower = badge.lower()
@@ -606,15 +616,15 @@ def draw_slip(
             if curr_y < col_bottom + 4 * mm:
                 break
 
-            name = re.sub(r"\s+", " ", row.get("Name", "").strip())
+            name = re.sub(r"\s+", " ", (row.get("Name") or "").strip())
             price_str = format_price_unit(row.get("Price", ""), row.get("Unit_Note", ""))
             ingredients = re.sub(
                 r"\s+",
                 " ",
-                (row.get("Ingredients", "").strip() or row.get("Tags", "").strip()),
+                ((row.get("Ingredients") or "").strip() or (row.get("Tags") or "").strip()),
             )
-            macros = format_macros(row.get("Macros", ""))
-            photo_stem = Path(row.get("Photo", "").strip()).stem
+            macros = format_macros(row.get("Macros", ""), include_partial_note=False)
+            photo_stem = Path((row.get("Photo") or "").strip()).stem
             thumb_path = THUMB_DIR / f"{photo_stem}.jpg"
 
             box_size = 3.0 * mm
@@ -754,20 +764,42 @@ def _save_sync_state(state: dict) -> None:
     SYNC_STATE_PATH.write_text(json.dumps(state, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
 
-def _fetch_raw_csv(url: str, offline_preview: bool = False) -> str:
-    try:
-        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-        with urllib.request.urlopen(req, timeout=15) as resp:
-            if resp.status != 200:
-                raise RuntimeError(f"HTTP {resp.status} fetching sheet")
-            raw_csv = resp.read().decode("utf-8")
-            CACHE_CSV_PATH.write_text(raw_csv, encoding="utf-8")
-            return raw_csv
-    except Exception as exc:
-        if offline_preview and CACHE_CSV_PATH.exists():
-            print(f"Offline preview: using cached {CACHE_CSV_PATH.name} ({exc})")
-            return CACHE_CSV_PATH.read_text(encoding="utf-8")
-        raise
+def _load_allergens_map() -> dict[str, dict[str, str]]:
+    if not ALLERGENS_CSV_PATH.exists():
+        return {}
+    mapping: dict[str, dict[str, str]] = {}
+    with ALLERGENS_CSV_PATH.open("r", encoding="utf-8", newline="") as f:
+        for row in csv.DictReader(f):
+            name = (row.get("Name") or "").strip().lower()
+            if name:
+                mapping[name] = {
+                    "codes": (row.get("Allergen_Codes") or "").strip(),
+                    "labels": (row.get("Allergen_Labels") or "").strip(),
+                }
+    return mapping
+
+
+def _load_menu_source(cfg: dict, offline_preview: bool = False) -> tuple[str, Path]:
+    """Consume enriched menu CSV from build_nutrition.py first, with safe fallbacks."""
+    if ENRICHED_CSV_PATH.exists() and ENRICHED_CSV_PATH.stat().st_size > 0:
+        return ENRICHED_CSV_PATH.read_text(encoding="utf-8"), ENRICHED_CSV_PATH
+
+    for local_cache in (CACHE_CSV_PATH, LEGACY_CACHE_CSV_PATH):
+        if local_cache.exists() and local_cache.stat().st_size > 0:
+            print(f"  [SHEET] Enriched CSV missing; falling back to {local_cache.relative_to(BASE_DIR)}.")
+            return local_cache.read_text(encoding="utf-8"), local_cache
+
+    if offline_preview:
+        raise FileNotFoundError(f"Offline preview: no {ENRICHED_CSV_PATH} or cached CSV available.")
+
+    req = urllib.request.Request(cfg["sheet_csv_url"], headers={"User-Agent": "Mozilla/5.0"})
+    with urllib.request.urlopen(req, timeout=15) as resp:
+        if resp.status != 200:
+            raise RuntimeError(f"HTTP {resp.status} fetching sheet")
+        raw_csv = resp.read().decode("utf-8")
+        CACHE_CSV_PATH.parent.mkdir(parents=True, exist_ok=True)
+        CACHE_CSV_PATH.write_text(raw_csv, encoding="utf-8")
+        return raw_csv, CACHE_CSV_PATH
 
 
 def run_quality_checks(
@@ -813,19 +845,27 @@ def main() -> None:
             enabled=cfg["drive_sync_enabled"],
         )
 
-    print("[STEP 2/4] Fetching spreadsheet updates...")
-    raw_csv = _fetch_raw_csv(cfg["sheet_csv_url"], offline_preview=offline_preview)
+    print("[STEP 2/4] Loading enriched menu data...")
+    raw_csv, menu_source = _load_menu_source(cfg, offline_preview=offline_preview)
     reader = csv.DictReader(io.StringIO(raw_csv))
-    rows = [row for row in reader if row.get("Name", "").strip()]
+    rows = [row for row in reader if (row.get("Name") or "").strip()]
     if not rows:
         raise ValueError("No menu rows found in CSV; aborting to protect index.html")
-    print(f"  [SHEET] Loaded {len(rows)} row(s) from CSV.")
+    allergens_map = _load_allergens_map()
+    for row in rows:
+        key = (row.get("Name") or "").strip().lower()
+        if key in allergens_map:
+            row.setdefault("Allergen_Codes", allergens_map[key]["codes"])
+            row.setdefault("Allergen_Labels", allergens_map[key]["labels"])
+    print(f"  [SHEET] Loaded {len(rows)} row(s) from {menu_source.relative_to(BASE_DIR)}.")
 
     current_fp = {
         "template_sha256": _sha256_file(TEMPLATE_PATH),
         "config_sha256": _sha256_file(CONFIG_PATH),
         "script_sha256": _sha256_file(Path(__file__)),
-        "sheet_csv_sha256": hashlib.sha256(raw_csv.encode("utf-8")).hexdigest(),
+        "menu_source": str(menu_source.relative_to(BASE_DIR)),
+        "menu_csv_sha256": hashlib.sha256(raw_csv.encode("utf-8")).hexdigest(),
+        "allergens_sha256": _sha256_file(ALLERGENS_CSV_PATH),
         "photos_fp": _photos_fingerprint(),
         "index_exists": INDEX_PATH.exists(),
         "pdf_exists": PDF_PATH.exists(),
@@ -843,10 +883,16 @@ def main() -> None:
         else:
             print("  [TEMPLATE] No change in template.html (ignoring).")
 
-        if prev_fp.get("sheet_csv_sha256") != current_fp["sheet_csv_sha256"]:
-            changes.append("spreadsheet CSV changed")
+        if (
+            prev_fp.get("menu_csv_sha256") != current_fp["menu_csv_sha256"]
+            or prev_fp.get("menu_source") != current_fp["menu_source"]
+        ):
+            changes.append("enriched menu CSV changed")
         else:
-            print("  [SHEET] No change in spreadsheet CSV.")
+            print("  [SHEET] No change in enriched menu CSV.")
+
+        if prev_fp.get("allergens_sha256") != current_fp["allergens_sha256"]:
+            changes.append("allergens summary changed")
 
         if prev_fp.get("photos_fp") != current_fp["photos_fp"]:
             changes.append("raw photos changed")
@@ -878,7 +924,7 @@ def main() -> None:
         r for r in rows
         if not is_banner_row(r)
         and not is_away_row(r)
-        and r.get("Available", "").strip().upper() == "TRUE"
+        and str(r.get("Available", "")).strip().upper() == "TRUE"
     ]
 
     asset_ver = datetime.now(timezone.utc).strftime("%Y%m%d%H%M")
