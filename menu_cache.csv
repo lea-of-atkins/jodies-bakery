@@ -1,6 +1,6 @@
 Available,Name,Price,Unit_Note,Badge,Description,Tags,Icon,Photo,Ingredients,Macros
 TRUE,BANNER: Fresh Sourdough & Granola Drop,,,New Bake,Baked Mon–Wed for Tue–Thu collection in Dudley — add to your Order Basket while batches last.,,,,,
-TRUE,AWAY,,,Away,We are away on our travels — feel free to browse the menu; normal baking is Mon–Wed with Tue–Thu collection in Dudley.,,fa-van-shuttle,campervan.png,,
+FALSE,AWAY,,,Away,We are away on our travels — feel free to browse the menu; normal baking is Mon–Wed with Tue–Thu collection in Dudley.,,fa-van-shuttle,campervan.png,,
 TRUE,White Sourdough Loaf,£3.50,Single Loaf (800g),Wild Yeast,"Long-fermented with wild yeast for a crackling, caramelized crust, open airy crumb, and rich tangy flavor.","Wild Yeast, 36hr Ferment",fa-bread-slice,Whitebread.JPG,"Stoneground wheat flour, water, wild sourdough starter, sea salt",
 TRUE,Wholemeal Sourdough Loaf,£3.50,Single Loaf (800g),Full of flavour,"Long-fermented with wild yeast for a crackling, caramelized crust, open airy crumb, and rich tangy flavor.","Wild Yeast, 36hr Ferment",fa-bread-slice,Brownbread.JPG,"Stoneground wheat flour, water, wild sourdough starter, sea salt",
 TRUE,Seeded Sourdough Loaf,£3.50,Single Loaf (800g),Hearty and crunchy,"Long-fermented with wild yeast for a crackling, caramelized crust, open airy crumb, and rich tangy flavor.","Wild Yeast, 36hr Ferment",fa-bread-slice,Seededbread.JPG,"Stoneground wheat flour, water, wild sourdough starter, sea salt",
