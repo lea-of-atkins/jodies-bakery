@@ -17,23 +17,32 @@ log() {
   echo "[$(date -Iseconds)] $*"
 }
 
-# 1. Atomically pull the latest costing workbook from Google Drive
+# 1. Atomically pull the latest costing workbook from Google Drive (hard 60s timeout)
 log "Starting bakery sync from '$RCLONE_REMOTE'"
 XLSX_TMP="$DATA_DIR/.Jodies_Artisan_Bakery_Costing_Model.xlsx.tmp"
-rclone copyto "$RCLONE_REMOTE" "$XLSX_TMP"
-mv -f "$XLSX_TMP" "$XLSX"
-log "Downloaded $XLSX ($(wc -c < "$XLSX") bytes)"
+if timeout 60 rclone copyto "$RCLONE_REMOTE" "$XLSX_TMP"; then
+  mv -f "$XLSX_TMP" "$XLSX"
+  log "Downloaded $XLSX ($(wc -c < "$XLSX") bytes)"
+else
+  rm -f "$XLSX_TMP"
+  if [ -f "$XLSX" ]; then
+    log "WARNING: rclone download failed or timed out after 60s; keeping existing workbook."
+  else
+    log "ERROR: $XLSX does not exist and rclone download failed."
+    exit 1
+  fi
+fi
 
-# 2. Atomically refresh menu_cache.csv from config.ini (if present)
+# 2. Atomically refresh menu_cache.csv from config.ini (hard 30s timeout)
 if [ -f "$CONFIG_INI" ]; then
   MENU_CSV_URL="$(grep -m1 '^sheet_csv_url' "$CONFIG_INI" | cut -d'=' -f2- | xargs || true)"
   if [ -n "$MENU_CSV_URL" ]; then
     MENU_TMP="$DATA_DIR/.menu_cache.csv.tmp"
-    if curl -fsSL "$MENU_CSV_URL" -o "$MENU_TMP"; then
+    if curl -fsSL --max-time 30 "$MENU_CSV_URL" -o "$MENU_TMP"; then
       mv -f "$MENU_TMP" "$MENU_CSV"
     else
       rm -f "$MENU_TMP"
-      log "WARNING: Failed to refresh menu_cache.csv; keeping existing copy."
+      log "WARNING: Failed to refresh menu_cache.csv (or timed out after 30s); keeping existing copy."
     fi
   fi
 fi
