@@ -162,6 +162,15 @@ def format_price_unit(price: str, unit_note: str) -> str:
     return f"{p} • {u}"
 
 
+def _format_allergens_line(row: dict) -> str:
+    labels = re.sub(r"\s+", " ", (row.get("Allergen_Labels") or "").strip())
+    codes = re.sub(r"\s+", " ", (row.get("Allergen_Codes") or "").strip())
+    chosen = labels or codes
+    if chosen:
+        return f"Allergens: {chosen}"
+    return "Allergens: Check with baker / see ingredients"
+
+
 def ensure_gitignore() -> None:
     existing = GITIGNORE_PATH.read_text(encoding="utf-8") if GITIGNORE_PATH.exists() else ""
     lines = set(existing.splitlines())
@@ -695,6 +704,7 @@ def draw_slip(
             macros_body = format_macros(row.get("Macros", ""), include_partial_note=False)
             basis_label = format_macro_basis(raw_unit_note, name, row.get("Unit_Weight_g", ""))
             macros = f"{basis_label}: {macros_body}" if macros_body else ""
+            allergens = _format_allergens_line(row)
             photo_stem = Path((row.get("Photo") or "").strip()).stem
             thumb_path = THUMB_DIR / f"{photo_stem}.jpg"
 
@@ -735,7 +745,7 @@ def draw_slip(
             max_text_w = (col_x + col_w) - text_x - 1.0 * mm
             c.setFont("Helvetica", 6.5)
             c.setFillColor(colors.HexColor("#444444"))
-            ing_lines = simpleSplit(ingredients, "Helvetica", 6.5, max_text_w)
+            ing_lines = simpleSplit(f"Ingredients: {ingredients}" if ingredients else "", "Helvetica", 6.5, max_text_w)
             for line in ing_lines:
                 c.drawString(text_x, line_y, line)
                 line_y -= 2.4 * mm
@@ -747,6 +757,14 @@ def draw_slip(
                 for mline in macro_lines:
                     c.drawString(text_x, line_y, mline)
                     line_y -= 2.4 * mm
+
+            if allergens:
+                c.setFont("Helvetica-Bold", 6.1)
+                c.setFillColor(colors.HexColor("#333333"))
+                allergen_lines = simpleSplit(allergens, "Helvetica-Bold", 6.1, max_text_w)
+                for aline in allergen_lines:
+                    c.drawString(text_x, line_y, aline)
+                    line_y -= 2.3 * mm
 
             curr_y = line_y - 2.0 * mm
 
@@ -1031,7 +1049,7 @@ def main() -> None:
     generate_order_slips_pdf(available_rows, cfg)
 
     if offline_preview:
-        print("[RESULT] Preview mode: index.html and order_slips_a4.pdf updated locally (not pushed to GitHub).")
+        print("[RESULT] Preview mode: index.html and order_slips_a4.pdf updated locally.")
     else:
         push_if_changed()
         current_fp["index_exists"] = INDEX_PATH.exists()
