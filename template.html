@@ -17,7 +17,7 @@
       "@context": "https://schema.org",
       "@type": "Bakery",
       "name": "Jodie's Artisan Bakery",
-      "description": "Small-batch, whole-food home micro-bakery in Dudley baking Monday through Thursday for local pickup.",
+      "description": "Small-batch, whole-food home micro-bakery in Dudley baking Monday through Wednesday for Tuesday through Thursday local pickup.",
       "url": "{{SITE_URL}}",
       "telephone": "{{DISPLAY_PHONE}}",
       "areaServed": {
@@ -137,6 +137,8 @@
             </div>
         </div>
     </header>
+
+    <!-- ANNOUNCEMENT_BANNER -->
 
     <!-- Hero Section -->
     <section class="relative pt-12 pb-20 md:pt-20 md:pb-28 overflow-hidden bg-gradient-to-b from-cardBg/60 to-stoneBg">
@@ -498,6 +500,10 @@
                     <span>Estimated Total</span>
                     <span id="basket-total">£0.00</span>
                 </div>
+                <div id="basket-paused-note" class="hidden rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-xs text-amber-900 leading-relaxed">
+                    <strong class="block mb-0.5"><i class="fa-solid fa-van-shuttle mr-1"></i>Ordering currently paused</strong>
+                    <span id="basket-paused-text">We are currently away and not taking orders right now. Feel free to browse the menu!</span>
+                </div>
                 <button onclick="sendBasketViaWhatsApp()" class="w-full bg-[#25D366] hover:bg-[#20ba5a] text-white py-3.5 rounded-full font-semibold text-sm shadow-md flex items-center justify-center space-x-2">
                     <i class="fa-brands fa-whatsapp text-lg"></i>
                     <span>Send Order via WhatsApp</span>
@@ -530,6 +536,8 @@
         const CONFIG_WA_NUMBER = "{{WHATSAPP_NUMBER}}".startsWith("{{") ? "447356233828" : "{{WHATSAPP_NUMBER}}";
         const CONFIG_DISPLAY_PHONE = "{{DISPLAY_PHONE}}".startsWith("{{") ? "+44 7356 233828" : "{{DISPLAY_PHONE}}";
         const CONFIG_CONTACT_EMAIL = "{{CONTACT_EMAIL}}".startsWith("{{") ? "" : "{{CONTACT_EMAIL}}";
+        const CONFIG_ORDERING_PAUSED = "{{ORDERING_PAUSED}}".startsWith("{{") ? false : ("{{ORDERING_PAUSED}}" === "true");
+        const CONFIG_ORDERING_PAUSE_MESSAGE = "{{ORDERING_PAUSE_MESSAGE}}".startsWith("{{") ? "" : "{{ORDERING_PAUSE_MESSAGE}}";
 
         function getActiveSiteUrl() {
             const pageHref = (window.location && window.location.href) ? window.location.href.split("#")[0] : "";
@@ -749,6 +757,10 @@
         }
 
         function addToBasket(name, priceStr) {
+            if (CONFIG_ORDERING_PAUSED) {
+                showToast(CONFIG_ORDERING_PAUSE_MESSAGE || "Ordering is currently paused while we are away.");
+                return;
+            }
             if (!basket[name]) {
                 basket[name] = { qty: 0, priceStr: priceStr, unitPrice: parsePrice(priceStr) };
             }
@@ -917,6 +929,14 @@
                     const el = document.getElementById(id);
                     if (el) el.classList.remove("hidden");
                 });
+            }
+            if (CONFIG_ORDERING_PAUSED) {
+                const pausedEl = document.getElementById("basket-paused-note");
+                const pausedTxt = document.getElementById("basket-paused-text");
+                if (pausedEl) pausedEl.classList.remove("hidden");
+                if (pausedTxt && CONFIG_ORDERING_PAUSE_MESSAGE) {
+                    pausedTxt.textContent = CONFIG_ORDERING_PAUSE_MESSAGE;
+                }
             }
         })();
 

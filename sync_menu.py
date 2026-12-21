@@ -4,6 +4,7 @@ import html
 import io
 import re
 import subprocess
+import sys
 import urllib.request
 from pathlib import Path
 
@@ -23,11 +24,13 @@ PDF_PATH = BASE_DIR / "order_slips_a4.pdf"
 QR_PATH = BASE_DIR / "jodies-bakery-qrcode.png"
 QR_META_PATH = BASE_DIR / ".qr_url"
 GITIGNORE_PATH = BASE_DIR / ".gitignore"
+CACHE_CSV_PATH = BASE_DIR / "menu_cache.csv"
 
 RAW_DIR = BASE_DIR / "images" / "raw"
 WEB_DIR = BASE_DIR / "images" / "web"
 THUMB_DIR = BASE_DIR / "images" / "thumbs"
 PLACEHOLDER = "<!-- MENU_CARDS -->"
+BANNER_PLACEHOLDER = "<!-- ANNOUNCEMENT_BANNER -->"
 
 GITIGNORE_ENTRIES = [
     "venv/",
@@ -53,6 +56,10 @@ def load_config() -> dict:
         "contact_email": cfg.get("site", "contact_email", fallback="").strip(),
         "sheet_csv_url": cfg.get("sources", "sheet_csv_url").strip(),
         "drive_photos_folder_url": cfg.get("sources", "drive_photos_folder_url").strip(),
+        "ordering_enabled": cfg.getboolean("schedule", "ordering_enabled", fallback=True),
+        "pause_start": cfg.get("schedule", "pause_start", fallback="").strip(),
+        "pause_end": cfg.get("schedule", "pause_end", fallback="").strip(),
+        "pause_message": cfg.get("schedule", "pause_message", fallback="We are currently away and not taking orders right now. Feel free to browse the menu!").strip(),
     }
 
 
@@ -221,12 +228,21 @@ def normalize_images() -> None:
             print(f"Warning: Could not process image {raw_file.name}: {exc}")
 
 
-def fetch_menu_rows(url: str) -> list[dict]:
-    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-    with urllib.request.urlopen(req, timeout=15) as resp:
-        if resp.status != 200:
-            raise RuntimeError(f"HTTP {resp.status} fetching sheet")
-        raw_csv = resp.read().decode("utf-8")
+def fetch_menu_rows(url: str, offline_preview: bool = False) -> list[dict]:
+    raw_csv = ""
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            if resp.status != 200:
+                raise RuntimeError(f"HTTP {resp.status} fetching sheet")
+            raw_csv = resp.read().decode("utf-8")
+            CACHE_CSV_PATH.write_text(raw_csv, encoding="utf-8")
+    except Exception as exc:
+        if offline_preview and CACHE_CSV_PATH.exists():
+            print(f"Offline preview: using cached {CACHE_CSV_PATH.name} ({exc})")
+            raw_csv = CACHE_CSV_PATH.read_text(encoding="utf-8")
+        else:
+            raise
 
     reader = csv.DictReader(io.StringIO(raw_csv))
     rows = [row for row in reader if row.get("Name", "").strip()]
@@ -235,7 +251,117 @@ def fetch_menu_rows(url: str) -> list[dict]:
     return rows
 
 
-def render_card(row: dict, asset_ver: str = "") -> str:
+
+
+def _parse_iso_date(date_str: str):
+    """Parse YYYY-MM-DD safely; return None if blank or invalid."""
+    from datetime import date
+    s = (date_str or "").strip()
+    if not s:
+        return None
+    try:
+        return date.fromisoformat(s)
+    except ValueError:
+        return None
+
+
+def _is_within_window(today, start_str: str, end_str: str) -> bool:
+    start_d = _parse_iso_date(start_str)
+    end_d = _parse_iso_date(end_str)
+    if start_d and today < start_d:
+        return False
+    if end_d and today > end_d:
+        return False
+    return True
+
+
+def is_banner_row(row: dict) -> bool:
+    name = (row.get("Name") or "").strip().upper()
+    row_type = (row.get("Type") or row.get("Category") or "").strip().upper()
+    return name == "BANNER" or name.startswith("BANNER:") or row_type == "BANNER"
+
+
+def is_away_row(row: dict) -> bool:
+    name = (row.get("Name") or "").strip().upper()
+    row_type = (row.get("Type") or row.get("Category") or "").strip().upper()
+    return name == "AWAY" or name.startswith("AWAY:") or row_type == "AWAY"
+
+
+def resolve_banner_and_ordering_state(rows: list[dict], cfg: dict):
+    """Pure spreadsheet toggle: no dates required."""
+    active_banner = None
+    active_away = None
+
+    for row in rows:
+        if row.get("Available", "").strip().upper() != "TRUE":
+            continue
+        if is_away_row(row) and active_away is None:
+            active_away = row
+        elif is_banner_row(row) and active_banner is None:
+            active_banner = row
+
+    ordering_paused = active_away is not None
+    pause_message = (
+        (active_away.get("Description") or "").strip()
+        if active_away
+        else "We are currently away in the campervan and not taking orders right now. Feel free to browse the menu!"
+    )
+
+    chosen_banner = active_away if active_away else active_banner
+    return chosen_banner, ordering_paused, pause_message
+
+
+def render_banner_html(banner_row: dict | None, asset_ver: str = "") -> str:
+    if not banner_row:
+        return ""
+    is_away = is_away_row(banner_row)
+    raw_title = (banner_row.get("Name") or "").strip()
+    if ":" in raw_title and raw_title.split(":", 1)[0].strip().upper() in ("BANNER", "AWAY"):
+        raw_title = raw_title.split(":", 1)[1].strip()
+    elif raw_title.upper() in ("BANNER", "AWAY"):
+        raw_title = "We're Away in the Campervan" if is_away else "Bakery Update"
+
+    title = html.escape(raw_title)
+    body = html.escape((banner_row.get("Description") or "").strip())
+    badge = html.escape((banner_row.get("Badge") or ("Away" if is_away else "")).strip())
+    photo_stem = Path((banner_row.get("Photo") or "").strip()).stem
+
+    if is_away:
+        wrap_cls = "bg-amber-50 border-b border-amber-200 text-amber-950"
+        icon_cls = "fa-van-shuttle text-amber-700"
+        pill_cls = "bg-amber-200/80 text-amber-950"
+    else:
+        wrap_cls = "bg-warmWheat/50 border-b border-warmWheat text-earthCharcoal"
+        icon_cls = "fa-bullhorn text-terracotta"
+        pill_cls = "bg-terracotta text-white"
+
+    photo_html = ""
+    if photo_stem and (WEB_DIR / f"{photo_stem}.jpg").exists():
+        ver_q = f"?v={html.escape(asset_ver)}" if asset_ver else ""
+        photo_html = (
+            f'<img src="images/web/{photo_stem}.jpg{ver_q}" alt="{title}" '
+            'class="w-16 h-12 sm:w-20 sm:h-14 rounded-xl object-cover border border-amber-200 shadow-sm shrink-0">'
+        )
+
+    badge_html = f'<span class="inline-block text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full {pill_cls} shrink-0">{badge}</span>' if badge else ""
+    body_html = f'<p class="text-xs sm:text-sm opacity-90 leading-snug">{body}</p>' if body else ""
+
+    return f"""    <!-- Dynamic Spreadsheet Banner -->
+    <div id="announcement-banner" class="{wrap_cls} px-4 py-3">
+        <div class="max-w-6xl mx-auto flex flex-col sm:flex-row items-center justify-center gap-3 text-center sm:text-left">
+            {photo_html or f'<i class="fa-solid {icon_cls} text-base shrink-0"></i>'}
+            <div class="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-2.5">
+                <div class="flex items-center justify-center sm:justify-start gap-2">
+                    {badge_html}
+                    <strong class="text-xs sm:text-sm font-semibold">{title}</strong>
+                </div>
+                {body_html}
+            </div>
+        </div>
+    </div>"""
+
+
+def render_card(row: dict, asset_ver: str = "", ordering_paused: bool = False) -> str:
     name = html.escape(row.get("Name", "").strip())
     price = html.escape(row.get("Price", "").strip())
     unit_note = html.escape(row.get("Unit_Note", "").strip())
@@ -286,6 +412,14 @@ def render_card(row: dict, asset_ver: str = "") -> str:
             'class="w-full bg-warmWheat/60 text-earthCharcoal/50 text-sm font-medium py-3 rounded-xl cursor-not-allowed flex items-center justify-center space-x-2">'
             '<i class="fa-solid fa-circle-xmark text-xs"></i>'
             '<span>Sold Out</span>'
+            '</button>'
+        )
+    elif ordering_paused:
+        button_html = (
+            '<button disabled aria-disabled="true" '
+            'class="w-full bg-amber-100/80 text-amber-900/80 border border-amber-200 text-sm font-medium py-3 rounded-xl cursor-not-allowed flex items-center justify-center space-x-2">'
+            '<i class="fa-solid fa-van-shuttle text-xs"></i>'
+            '<span>Ordering Paused</span>'
             '</button>'
         )
     else:
@@ -361,7 +495,7 @@ def draw_slip(
     c.drawString(
         x + pad,
         intro_y,
-        "Small-batch, whole-food bakes crafted Mon–Thu before Thu PM campervan trips. Wild sourdough, real ingredients, zero industrial additives.",
+        "Small-batch, whole-food bakes crafted Mon–Wed for Tue–Thu local collection. Wild sourdough, real ingredients, zero industrial additives.",
     )
 
     divider_y = intro_y - 2.2 * mm
@@ -508,36 +642,52 @@ def main() -> None:
     ensure_template_updates()
     ensure_cname_file(cfg)
     ensure_qr_code(cfg["site_url"])
-    sync_drive_photos(cfg["drive_photos_folder_url"])
+    offline_preview = "--preview" in sys.argv
+    if not offline_preview:
+        sync_drive_photos(cfg["drive_photos_folder_url"])
     normalize_images()
 
-    rows = fetch_menu_rows(cfg["sheet_csv_url"])
+    rows = fetch_menu_rows(cfg["sheet_csv_url"], offline_preview=offline_preview)
+    active_banner, ordering_paused, pause_message = resolve_banner_and_ordering_state(rows, cfg)
     available_rows = [
-        r for r in rows if r.get("Available", "").strip().upper() == "TRUE"
+        r for r in rows
+        if not is_banner_row(r)
+        and not is_away_row(r)
+        and r.get("Available", "").strip().upper() == "TRUE"
     ]
 
     from datetime import datetime, timezone
     asset_ver = datetime.now(timezone.utc).strftime("%Y%m%d%H%M")
 
-    cards_html = "\n\n".join(render_card(r, asset_ver) for r in available_rows)
+    banner_html = render_banner_html(active_banner, asset_ver)
+    cards_html = "\n\n".join(
+        render_card(r, asset_ver, ordering_paused=ordering_paused) for r in available_rows
+    )
     template = TEMPLATE_PATH.read_text(encoding="utf-8")
 
     if PLACEHOLDER not in template:
         raise ValueError(f"Placeholder {PLACEHOLDER} not found in template.html")
 
+    safe_pause_msg = pause_message.replace("\\", "\\\\").replace('"', '\\"')
     output_html = (
         template.replace(PLACEHOLDER, cards_html, 1)
+        .replace(BANNER_PLACEHOLDER, banner_html, 1)
         .replace("{{WHATSAPP_NUMBER}}", cfg["whatsapp_number"])
         .replace("{{DISPLAY_PHONE}}", cfg["display_phone"])
         .replace("{{DISPLAY_URL}}", cfg["display_url"])
         .replace("{{SITE_URL}}", cfg["site_url"])
         .replace("{{CONTACT_EMAIL}}", cfg["contact_email"])
         .replace("{{ASSET_VER}}", asset_ver)
+        .replace("{{ORDERING_PAUSED}}", "true" if ordering_paused else "false")
+        .replace("{{ORDERING_PAUSE_MESSAGE}}", safe_pause_msg)
     )
 
     INDEX_PATH.write_text(output_html, encoding="utf-8")
     generate_order_slips_pdf(available_rows, cfg)
-    push_if_changed()
+    if "--preview" in sys.argv:
+        print("Preview mode: index.html and order_slips_a4.pdf updated locally (not pushed to GitHub).")
+    else:
+        push_if_changed()
 
 
 if __name__ == "__main__":
