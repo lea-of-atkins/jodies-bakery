@@ -66,8 +66,8 @@ def load_config() -> dict:
         "sheet_csv_url": cfg.get("sources", "sheet_csv_url").strip(),
         "drive_photos_folder_url": cfg.get("sources", "drive_photos_folder_url").strip(),
         "drive_sync_enabled": cfg.getboolean("sources", "drive_sync_enabled", fallback=True),
-        "drive_timeout_seconds": cfg.getint("sources", "drive_timeout_seconds", fallback=3),
-        "drive_retries": cfg.getint("sources", "drive_retries", fallback=0),
+        "drive_timeout_seconds": cfg.getint("sources", "drive_timeout_seconds", fallback=45),
+        "drive_retries": cfg.getint("sources", "drive_retries", fallback=1),
         "pause_message": cfg.get(
             "schedule",
             "pause_message",
@@ -205,8 +205,8 @@ def _cleanup_partial_raw_files() -> None:
 
 def sync_drive_photos(
     folder_url: str,
-    timeout_seconds: int = 3,
-    retries: int = 0,
+    timeout_seconds: int = 45,
+    retries: int = 1,
     enabled: bool = True,
 ) -> None:
     """Attempt Google Drive folder sync in a killable child process with a hard timeout."""
@@ -253,7 +253,7 @@ def sync_drive_photos(
             print(f"  [DRIVE] Attempt {attempt} timed out after {timeout_seconds}s (killed); using local images/raw.")
 
         if attempt <= retries:
-            time.sleep(1)
+            time.sleep(2)
 
 
 def normalize_images() -> dict:
@@ -355,45 +355,88 @@ def render_banner_html(banner_row: dict | None, asset_ver: str = "") -> str:
     if ":" in raw_title and raw_title.split(":", 1)[0].strip().upper() in ("BANNER", "AWAY"):
         raw_title = raw_title.split(":", 1)[1].strip()
     elif raw_title.upper() in ("BANNER", "AWAY"):
-        raw_title = "We're Away in the Campervan" if is_away else "Bakery Update"
+        raw_title = "We're Away in the Campervan" if is_away else "Fresh From the Oven"
 
     title = html.escape(raw_title)
     body = html.escape((banner_row.get("Description") or "").strip())
-    badge = html.escape((banner_row.get("Badge") or ("Away" if is_away else "")).strip())
+    badge = html.escape((banner_row.get("Badge") or ("Ordering Paused" if is_away else "Weekly Drop")).strip())
     photo_stem = Path((banner_row.get("Photo") or "").strip()).stem
+    has_photo = bool(photo_stem and (WEB_DIR / f"{photo_stem}.jpg").exists())
+    ver_q = f"?v={html.escape(asset_ver)}" if asset_ver else ""
 
     if is_away:
-        wrap_cls = "bg-amber-50 border-b border-amber-200 text-amber-950"
-        icon_cls = "fa-van-shuttle text-amber-700"
-        pill_cls = "bg-amber-200/80 text-amber-950"
-    else:
-        wrap_cls = "bg-warmWheat/50 border-b border-warmWheat text-earthCharcoal"
-        icon_cls = "fa-bullhorn text-terracotta"
-        pill_cls = "bg-terracotta text-white"
+        if has_photo:
+            photo_html = (
+                f'<div class="w-full sm:w-72 h-44 sm:h-48 rounded-2xl overflow-hidden '
+                'bg-earthCharcoal/5 border border-amber-300/80 shrink-0">'
+                f'<img src="images/web/{photo_stem}.jpg{ver_q}" alt="{title}" '
+                'class="w-full h-full object-cover">'
+                "</div>"
+            )
+        else:
+            photo_html = (
+                '<div class="w-full sm:w-56 h-36 rounded-2xl bg-amber-100 border border-amber-300/80 '
+                'flex items-center justify-center text-amber-800 shrink-0">'
+                '<i class="fa-solid fa-van-shuttle text-5xl"></i>'
+                "</div>"
+            )
 
-    photo_html = ""
-    if photo_stem and (WEB_DIR / f"{photo_stem}.jpg").exists():
-        ver_q = f"?v={html.escape(asset_ver)}" if asset_ver else ""
-        photo_html = (
-            f'<img src="images/web/{photo_stem}.jpg{ver_q}" alt="{title}" '
-            'class="w-24 h-16 sm:w-32 sm:h-20 rounded-xl object-contain bg-white/90 p-1 border border-amber-200 shadow-sm shrink-0">'
+        body_html = (
+            f'<p class="text-sm sm:text-base text-amber-950/85 leading-relaxed mt-2">{body}</p>'
+            if body
+            else ""
         )
 
-    badge_html = (
-        f'<span class="inline-block text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full {pill_cls} shrink-0">{badge}</span>'
-        if badge
+        return f"""    <!-- Dynamic Spreadsheet Banner (AWAY Feature Card) -->
+    <div id="announcement-banner" class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-6">
+        <div class="rounded-3xl bg-gradient-to-r from-amber-50 via-[#FDF3DC] to-amber-50 border-2 border-amber-300/90 shadow-md p-5 sm:p-6 flex flex-col md:flex-row items-center gap-6">
+            {photo_html}
+            <div class="flex-1 text-center md:text-left min-w-0">
+                <div class="flex flex-wrap items-center justify-center md:justify-start gap-2.5 mb-2">
+                    <span class="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider px-3 py-1 rounded-full bg-earthCharcoal text-amber-100">
+                        <i class="fa-solid fa-van-shuttle text-[11px] text-softGold"></i>
+                        {badge}
+                    </span>
+                    <span class="text-xs font-semibold uppercase tracking-wider text-amber-900/75">
+                        Browsing Only • Dudley Micro-Bakery
+                    </span>
+                </div>
+                <h2 class="font-serif text-2xl sm:text-3xl font-bold text-earthCharcoal leading-tight">
+                    {title}
+                </h2>
+                {body_html}
+            </div>
+        </div>
+    </div>"""
+
+    if has_photo:
+        photo_html = (
+            f'<img src="images/web/{photo_stem}.jpg{ver_q}" alt="{title}" '
+            'class="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl object-cover border border-white/20 shrink-0">'
+        )
+    else:
+        photo_html = (
+            '<div class="w-14 h-14 rounded-2xl bg-terracotta text-white flex items-center justify-center shrink-0">'
+            '<i class="fa-solid fa-wheat-awn text-2xl"></i>'
+            "</div>"
+        )
+
+    body_html = (
+        f'<p class="text-sm sm:text-base text-stoneBg/85 leading-snug mt-1">{body}</p>'
+        if body
         else ""
     )
-    body_html = f'<p class="text-xs sm:text-sm opacity-90 leading-snug">{body}</p>' if body else ""
 
-    return f"""    <!-- Dynamic Spreadsheet Banner -->
-    <div id="announcement-banner" class="{wrap_cls} px-4 py-3">
-        <div class="max-w-6xl mx-auto flex flex-col sm:flex-row items-center justify-center gap-4 text-center sm:text-left">
-            {photo_html or f'<i class="fa-solid {icon_cls} text-base shrink-0"></i>'}
-            <div class="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-2.5">
-                <div class="flex items-center justify-center sm:justify-start gap-2">
-                    {badge_html}
-                    <strong class="text-xs sm:text-sm font-semibold">{title}</strong>
+    return f"""    <!-- Dynamic Spreadsheet Banner (Marketing / Info) -->
+    <div id="announcement-banner" class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
+        <div class="rounded-2xl bg-earthCharcoal text-stoneBg border border-softGold/40 shadow-md px-5 py-4 flex flex-col sm:flex-row items-center gap-4 sm:gap-5 text-center sm:text-left">
+            {photo_html}
+            <div class="flex-1 min-w-0">
+                <div class="flex flex-wrap items-center justify-center sm:justify-start gap-2">
+                    <span class="text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-terracotta text-white">
+                        {badge}
+                    </span>
+                    <strong class="font-serif text-lg sm:text-xl font-bold text-stoneBg">{title}</strong>
                 </div>
                 {body_html}
             </div>
