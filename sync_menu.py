@@ -249,12 +249,14 @@ def sync_drive_photos(
                     output=str(RAW_DIR),
                     quiet=True,
                     use_cookies=False,
-                    remaining_ok=True,
                 )
                 fut.result(timeout=attempt_timeout)
             return
         except FuturesTimeoutError:
             print(f"Warning: Drive photo sync attempt {attempt} timed out after {attempt_timeout}s.")
+        except TypeError as exc:
+            print(f"  [DRIVE] Signature mismatch ({exc}); aborting Drive retries.")
+            break
         except Exception as exc:
             msg = str(exc)
             print(f"  [DRIVE] Attempt {attempt} failed.")
