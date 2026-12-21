@@ -256,7 +256,13 @@ def sync_drive_photos(
         except FuturesTimeoutError:
             print(f"Warning: Drive photo sync attempt {attempt} timed out after {attempt_timeout}s.")
         except Exception as exc:
-            print(f"Warning: Drive photo sync attempt {attempt} failed ({exc}).")
+            msg = str(exc)
+            print(f"  [DRIVE] Attempt {attempt} failed.")
+            if "Failed to download the following files:" in msg:
+                lines = [ln.strip() for ln in msg.splitlines() if ln.strip().startswith("- ")]
+                print(f"  [DRIVE] {len(lines)} file(s) could not be fetched from Drive; keeping local images/raw copies.")
+            else:
+                print(f"  [DRIVE] Detail: {msg}")
 
         if attempt <= retries:
             delay = backoff_delays[min(attempt - 1, len(backoff_delays) - 1)]
@@ -266,15 +272,21 @@ def sync_drive_photos(
     print("Warning: Drive photo sync exhausted retries; continuing with existing images/raw.")
 
 
-def normalize_images() -> None:
+def normalize_images() -> dict:
     for folder in (RAW_DIR, WEB_DIR, THUMB_DIR):
         folder.mkdir(parents=True, exist_ok=True)
 
     valid_exts = {".jpg", ".jpeg", ".png", ".webp", ".heic"}
-    for raw_file in RAW_DIR.rglob("*"):
-        if not raw_file.is_file() or raw_file.suffix.lower() not in valid_exts:
-            continue
+    raw_files = sorted(
+        f for f in RAW_DIR.rglob("*")
+        if f.is_file() and f.suffix.lower() in valid_exts
+    )
 
+    processed = []
+    skipped = []
+    failed = []
+
+    for raw_file in raw_files:
         stem = raw_file.stem
         web_out = WEB_DIR / f"{stem}.jpg"
         thumb_out = THUMB_DIR / f"{stem}.jpg"
@@ -284,6 +296,7 @@ def normalize_images() -> None:
             and thumb_out.exists()
             and web_out.stat().st_mtime >= raw_file.stat().st_mtime
         ):
+            skipped.append(raw_file.name)
             continue
 
         try:
@@ -294,8 +307,21 @@ def normalize_images() -> None:
 
                 thumb_img = ImageOps.fit(img, (120, 120), method=Image.Resampling.LANCZOS)
                 thumb_img.save(thumb_out, "JPEG", quality=85, optimize=True)
+            processed.append(raw_file.name)
         except Exception as exc:
-            print(f"Warning: Could not process image {raw_file.name}: {exc}")
+            failed.append((raw_file.name, str(exc)))
+            print(f"  [PHOTO FAIL] {raw_file.name}: {exc}")
+
+    print(
+        f"[PHOTOS] Normalised: {len(processed)} processed, "
+        f"{len(skipped)} up-to-date/skipped, {len(failed)} failed."
+    )
+    if processed:
+        print("  [PHOTO PROCESSED] " + ", ".join(processed))
+    if failed:
+        print("  [PHOTO FAILED] " + ", ".join(f"{name} ({err})" for name, err in failed))
+
+    return {"processed": processed, "skipped": skipped, "failed": failed}
 
 
 def fetch_menu_rows(url: str, offline_preview: bool = False) -> list[dict]:
@@ -410,7 +436,7 @@ def render_banner_html(banner_row: dict | None, asset_ver: str = "") -> str:
         ver_q = f"?v={html.escape(asset_ver)}" if asset_ver else ""
         photo_html = (
             f'<img src="images/web/{photo_stem}.jpg{ver_q}" alt="{title}" '
-            'class="w-16 h-12 sm:w-20 sm:h-14 rounded-xl object-cover border border-amber-200 shadow-sm shrink-0">'
+            'class="w-24 h-16 sm:w-32 sm:h-20 rounded-xl object-contain bg-white/90 p-1 border border-amber-200 shadow-sm shrink-0">'
         )
 
     badge_html = f'<span class="inline-block text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full {pill_cls} shrink-0">{badge}</span>' if badge else ""
@@ -418,7 +444,7 @@ def render_banner_html(banner_row: dict | None, asset_ver: str = "") -> str:
 
     return f"""    <!-- Dynamic Spreadsheet Banner -->
     <div id="announcement-banner" class="{wrap_cls} px-4 py-3">
-        <div class="max-w-6xl mx-auto flex flex-col sm:flex-row items-center justify-center gap-3 text-center sm:text-left">
+        <div class="max-w-6xl mx-auto flex flex-col sm:flex-row items-center justify-center gap-4 text-center sm:text-left">
             {photo_html or f'<i class="fa-solid {icon_cls} text-base shrink-0"></i>'}
             <div class="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-2.5">
                 <div class="flex items-center justify-center sm:justify-start gap-2">
@@ -786,7 +812,10 @@ def main() -> None:
     ensure_cname_file(cfg)
     ensure_qr_code(cfg["site_url"])
 
-    if not offline_preview:
+    print("[STEP 1/4] Checking Google Drive photos...")
+    if offline_preview:
+        print("  [DRIVE] Preview mode: skipping remote Drive download, using local images/raw.")
+    else:
         sync_drive_photos(
             cfg["drive_photos_folder_url"],
             timeout_seconds=cfg["drive_timeout_seconds"],
@@ -794,11 +823,13 @@ def main() -> None:
             enabled=cfg["drive_sync_enabled"],
         )
 
+    print("[STEP 2/4] Fetching spreadsheet updates...")
     raw_csv = _fetch_raw_csv(cfg["sheet_csv_url"], offline_preview=offline_preview)
     reader = csv.DictReader(io.StringIO(raw_csv))
     rows = [row for row in reader if row.get("Name", "").strip()]
     if not rows:
         raise ValueError("No menu rows found in CSV; aborting to protect index.html")
+    print(f"  [SHEET] Loaded {len(rows)} row(s) from CSV.")
 
     current_fp = {
         "template_sha256": _sha256_file(TEMPLATE_PATH),
@@ -811,16 +842,45 @@ def main() -> None:
     }
 
     prev_fp = _load_sync_state()
-    unchanged = (
-        not force_sync
-        and not offline_preview
-        and prev_fp
-        and all(prev_fp.get(k) == v for k, v in current_fp.items())
-    )
+
+    print("[STEP 3/4] Detecting changes...")
+    changes = []
+    if not prev_fp:
+        changes.append("initial-state")
+    else:
+        if prev_fp.get("template_sha256") != current_fp["template_sha256"]:
+            changes.append("template.html changed")
+        else:
+            print("  [TEMPLATE] No change in template.html (ignoring).")
+
+        if prev_fp.get("sheet_csv_sha256") != current_fp["sheet_csv_sha256"]:
+            changes.append("spreadsheet CSV changed")
+        else:
+            print("  [SHEET] No change in spreadsheet CSV.")
+
+        if prev_fp.get("photos_fp") != current_fp["photos_fp"]:
+            changes.append("raw photos changed")
+        else:
+            print("  [PHOTOS] No change in images/raw manifest.")
+
+        if prev_fp.get("config_sha256") != current_fp["config_sha256"]:
+            changes.append("config.ini changed")
+        if prev_fp.get("script_sha256") != current_fp["script_sha256"]:
+            changes.append("sync_menu.py changed")
+        if not current_fp["index_exists"] or not current_fp["pdf_exists"]:
+            changes.append("missing output artifact")
+
+    unchanged = (not force_sync and not offline_preview and prev_fp and not changes)
     if unchanged:
-        print("No changes in template.html, photos, config, or spreadsheet — sleeping/skipping sync.")
+        print("[RESULT] Nothing changed — sleeping/skipping build & push.")
         return
 
+    if force_sync:
+        print("  [OVERRIDE] --force set; rebuilding regardless of manifest.")
+    elif changes:
+        print("  [CHANGES] " + ", ".join(changes))
+
+    print("[STEP 4/4] Normalising photos, rendering site & PDF slips...")
     normalize_images()
 
     active_banner, ordering_paused, pause_message = resolve_banner_and_ordering_state(rows, cfg)
@@ -861,7 +921,7 @@ def main() -> None:
     generate_order_slips_pdf(available_rows, cfg)
 
     if offline_preview:
-        print("Preview mode: index.html and order_slips_a4.pdf updated locally (not pushed to GitHub).")
+        print("[RESULT] Preview mode: index.html and order_slips_a4.pdf updated locally (not pushed to GitHub).")
     else:
         push_if_changed()
         current_fp["index_exists"] = INDEX_PATH.exists()
