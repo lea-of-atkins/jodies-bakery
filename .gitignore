@@ -5,3 +5,6 @@ order_slips_a4.pdf
 sync.log
 __pycache__/
 .qr_url
+menu_cache.csv
+.sync_state.json
+.drive_cooldown.json

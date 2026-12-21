@@ -2,14 +2,13 @@ import configparser
 import csv
 import hashlib
 import html
-import json
 import io
+import json
 import re
 import subprocess
 import sys
 import time
 import urllib.request
-from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -31,6 +30,7 @@ QR_META_PATH = BASE_DIR / ".qr_url"
 GITIGNORE_PATH = BASE_DIR / ".gitignore"
 CACHE_CSV_PATH = BASE_DIR / "menu_cache.csv"
 SYNC_STATE_PATH = BASE_DIR / ".sync_state.json"
+DRIVE_COOLDOWN_PATH = BASE_DIR / ".drive_cooldown.json"
 
 RAW_DIR = BASE_DIR / "images" / "raw"
 WEB_DIR = BASE_DIR / "images" / "web"
@@ -46,6 +46,9 @@ GITIGNORE_ENTRIES = [
     "sync.log",
     "__pycache__/",
     ".qr_url",
+    "menu_cache.csv",
+    ".sync_state.json",
+    ".drive_cooldown.json",
 ]
 
 
@@ -63,12 +66,13 @@ def load_config() -> dict:
         "sheet_csv_url": cfg.get("sources", "sheet_csv_url").strip(),
         "drive_photos_folder_url": cfg.get("sources", "drive_photos_folder_url").strip(),
         "drive_sync_enabled": cfg.getboolean("sources", "drive_sync_enabled", fallback=True),
-        "drive_timeout_seconds": cfg.getint("sources", "drive_timeout_seconds", fallback=60),
-        "drive_retries": cfg.getint("sources", "drive_retries", fallback=3),
-        "ordering_enabled": cfg.getboolean("schedule", "ordering_enabled", fallback=True),
-        "pause_start": cfg.get("schedule", "pause_start", fallback="").strip(),
-        "pause_end": cfg.get("schedule", "pause_end", fallback="").strip(),
-        "pause_message": cfg.get("schedule", "pause_message", fallback="We are currently away and not taking orders right now. Feel free to browse the menu!").strip(),
+        "drive_timeout_seconds": cfg.getint("sources", "drive_timeout_seconds", fallback=3),
+        "drive_retries": cfg.getint("sources", "drive_retries", fallback=0),
+        "pause_message": cfg.get(
+            "schedule",
+            "pause_message",
+            fallback="We are currently away in the campervan and not taking orders right now. Feel free to browse the menu!",
+        ).strip(),
     }
 
 
@@ -188,90 +192,68 @@ def ensure_qr_code(site_url: str) -> Path:
     return QR_PATH
 
 
-DRIVE_COOLDOWN_PATH = BASE_DIR / ".drive_cooldown.json"
-
-
-def _read_drive_cooldown_until() -> float:
-    if not DRIVE_COOLDOWN_PATH.exists():
-        return 0.0
-    try:
-        data = json.loads(DRIVE_COOLDOWN_PATH.read_text(encoding="utf-8"))
-        return float(data.get("cooldown_until", 0.0))
-    except Exception:
-        return 0.0
-
-
-def _set_drive_cooldown(seconds: int, reason: str) -> None:
-    payload = {
-        "cooldown_until": time.time() + seconds,
-        "reason": reason[:200],
-        "updated_utc": datetime.now(timezone.utc).isoformat(),
-    }
-    DRIVE_COOLDOWN_PATH.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
-
-
-def _clear_drive_cooldown() -> None:
-    if DRIVE_COOLDOWN_PATH.exists():
-        try:
-            DRIVE_COOLDOWN_PATH.unlink()
-        except Exception:
-            pass
+def _cleanup_partial_raw_files() -> None:
+    if not RAW_DIR.exists():
+        return
+    for pattern in ("*.part", "*.tmp"):
+        for leftover in RAW_DIR.rglob(pattern):
+            try:
+                leftover.unlink()
+            except Exception:
+                pass
 
 
 def sync_drive_photos(
     folder_url: str,
-    timeout_seconds: int = 60,
-    retries: int = 3,
+    timeout_seconds: int = 3,
+    retries: int = 0,
     enabled: bool = True,
 ) -> None:
-    """Always attempt Google Drive folder sync with progressive timeouts and backoff."""
+    """Attempt Google Drive folder sync in a killable child process with a hard timeout."""
     RAW_DIR.mkdir(parents=True, exist_ok=True)
     if not enabled or not folder_url or "PASTE_" in folder_url:
         return
 
-    try:
-        import gdown
-    except Exception as exc:
-        print(f"Warning: gdown unavailable ({exc}); using local images/raw.")
-        return
-
-    backoff_delays = [3, 8, 15, 25]
-    max_timeout = max(timeout_seconds * 2, timeout_seconds + 60)
+    cmd = [
+        sys.executable,
+        "-c",
+        (
+            "import sys, gdown; "
+            "gdown.download_folder(url=sys.argv[1], output=sys.argv[2], quiet=True, use_cookies=False)"
+        ),
+        folder_url,
+        str(RAW_DIR),
+    ]
 
     for attempt in range(1, retries + 2):
-        # First attempt gets the base timeout; later attempts step up to handle slow Drive responses
-        attempt_timeout = min(int(timeout_seconds * (1 + 0.5 * (attempt - 1))), max_timeout)
         try:
-            with ThreadPoolExecutor(max_workers=1) as pool:
-                fut = pool.submit(
-                    gdown.download_folder,
-                    url=folder_url,
-                    output=str(RAW_DIR),
-                    quiet=True,
-                    use_cookies=False,
-                )
-                fut.result(timeout=attempt_timeout)
-            return
-        except FuturesTimeoutError:
-            print(f"Warning: Drive photo sync attempt {attempt} timed out after {attempt_timeout}s.")
-        except TypeError as exc:
-            print(f"  [DRIVE] Signature mismatch ({exc}); aborting Drive retries.")
-            break
-        except Exception as exc:
-            msg = str(exc)
-            print(f"  [DRIVE] Attempt {attempt} failed.")
-            if "Failed to download the following files:" in msg:
-                lines = [ln.strip() for ln in msg.splitlines() if ln.strip().startswith("- ")]
+            proc = subprocess.run(
+                cmd,
+                timeout=timeout_seconds,
+                capture_output=True,
+                text=True,
+            )
+            _cleanup_partial_raw_files()
+            if proc.returncode == 0:
+                return
+            stderr = (proc.stderr or "").strip()
+            if "No module named 'gdown'" in stderr:
+                print("Warning: gdown unavailable; using local images/raw.")
+                return
+            if "unexpected keyword argument" in stderr:
+                print("  [DRIVE] Signature mismatch; aborting Drive retries.")
+                return
+            if "Failed to download the following files:" in stderr:
+                lines = [ln.strip() for ln in stderr.splitlines() if ln.strip().startswith("- ")]
                 print(f"  [DRIVE] {len(lines)} file(s) could not be fetched from Drive; keeping local images/raw copies.")
             else:
-                print(f"  [DRIVE] Detail: {msg}")
+                print(f"  [DRIVE] Attempt {attempt} failed (exit {proc.returncode}); using local images/raw.")
+        except subprocess.TimeoutExpired:
+            _cleanup_partial_raw_files()
+            print(f"  [DRIVE] Attempt {attempt} timed out after {timeout_seconds}s (killed); using local images/raw.")
 
         if attempt <= retries:
-            delay = backoff_delays[min(attempt - 1, len(backoff_delays) - 1)]
-            print(f"Retrying Drive photo sync in {delay}s...")
-            time.sleep(delay)
-
-    print("Warning: Drive photo sync exhausted retries; continuing with existing images/raw.")
+            time.sleep(1)
 
 
 def normalize_images() -> dict:
@@ -326,53 +308,6 @@ def normalize_images() -> dict:
     return {"processed": processed, "skipped": skipped, "failed": failed}
 
 
-def fetch_menu_rows(url: str, offline_preview: bool = False) -> list[dict]:
-    raw_csv = ""
-    try:
-        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-        with urllib.request.urlopen(req, timeout=15) as resp:
-            if resp.status != 200:
-                raise RuntimeError(f"HTTP {resp.status} fetching sheet")
-            raw_csv = resp.read().decode("utf-8")
-            CACHE_CSV_PATH.write_text(raw_csv, encoding="utf-8")
-    except Exception as exc:
-        if offline_preview and CACHE_CSV_PATH.exists():
-            print(f"Offline preview: using cached {CACHE_CSV_PATH.name} ({exc})")
-            raw_csv = CACHE_CSV_PATH.read_text(encoding="utf-8")
-        else:
-            raise
-
-    reader = csv.DictReader(io.StringIO(raw_csv))
-    rows = [row for row in reader if row.get("Name", "").strip()]
-    if not rows:
-        raise ValueError("No menu rows found in CSV; aborting to protect index.html")
-    return rows
-
-
-
-
-def _parse_iso_date(date_str: str):
-    """Parse YYYY-MM-DD safely; return None if blank or invalid."""
-    from datetime import date
-    s = (date_str or "").strip()
-    if not s:
-        return None
-    try:
-        return date.fromisoformat(s)
-    except ValueError:
-        return None
-
-
-def _is_within_window(today, start_str: str, end_str: str) -> bool:
-    start_d = _parse_iso_date(start_str)
-    end_d = _parse_iso_date(end_str)
-    if start_d and today < start_d:
-        return False
-    if end_d and today > end_d:
-        return False
-    return True
-
-
 def is_banner_row(row: dict) -> bool:
     name = (row.get("Name") or "").strip().upper()
     row_type = (row.get("Type") or row.get("Category") or "").strip().upper()
@@ -402,7 +337,10 @@ def resolve_banner_and_ordering_state(rows: list[dict], cfg: dict):
     pause_message = (
         (active_away.get("Description") or "").strip()
         if active_away
-        else "We are currently away in the campervan and not taking orders right now. Feel free to browse the menu!"
+        else cfg.get(
+            "pause_message",
+            "We are currently away in the campervan and not taking orders right now. Feel free to browse the menu!",
+        )
     )
 
     chosen_banner = active_away if active_away else active_banner
@@ -441,7 +379,11 @@ def render_banner_html(banner_row: dict | None, asset_ver: str = "") -> str:
             'class="w-24 h-16 sm:w-32 sm:h-20 rounded-xl object-contain bg-white/90 p-1 border border-amber-200 shadow-sm shrink-0">'
         )
 
-    badge_html = f'<span class="inline-block text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full {pill_cls} shrink-0">{badge}</span>' if badge else ""
+    badge_html = (
+        f'<span class="inline-block text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full {pill_cls} shrink-0">{badge}</span>'
+        if badge
+        else ""
+    )
     body_html = f'<p class="text-xs sm:text-sm opacity-90 leading-snug">{body}</p>' if body else ""
 
     return f"""    <!-- Dynamic Spreadsheet Banner -->
@@ -734,7 +676,6 @@ def push_if_changed() -> None:
     print("Changes committed and pushed to GitHub automatically.")
 
 
-
 def _sha256_file(path: Path) -> str:
     if not path.exists() or not path.is_file():
         return ""
@@ -786,8 +727,12 @@ def _fetch_raw_csv(url: str, offline_preview: bool = False) -> str:
         raise
 
 
-
-def run_quality_checks(output_html: str, available_rows: list[dict], active_banner: dict | None, ordering_paused: bool) -> None:
+def run_quality_checks(
+    output_html: str,
+    available_rows: list[dict],
+    active_banner: dict | None,
+    ordering_paused: bool,
+) -> None:
     """Quality control guards before writing/pushing index.html."""
     if not output_html or len(output_html) < 2000:
         raise RuntimeError("QC failed: rendered index.html is unexpectedly empty or truncated.")
