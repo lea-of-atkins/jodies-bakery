@@ -52,9 +52,13 @@ ALLERGEN_LABELS = {
     "molluscs": "Molluscs",
 }
 
+_NESTED_BRACKETS_RE = re.compile(r"\s*[\(\[][^)\]]*[\)\]]")
+_MULTI_SPACE_RE = re.compile(r"\s+")
+_NUM_RE = re.compile(r"-?\d+(?:\.\d+)?")
+
 
 def norm(val: Any) -> str:
-    return re.sub(r"\s+", " ", str(val or "").strip()).lower()
+    return _MULTI_SPACE_RE.sub(" ", str(val or "").strip()).lower()
 
 
 def norm_product(val: Any) -> str:
@@ -62,12 +66,19 @@ def norm_product(val: Any) -> str:
     return PRODUCT_ALIASES.get(n, n)
 
 
+def clean_display_ingredient(val: Any) -> str:
+    """Keep top-level ingredient name only; strip nested sub-ingredient expansions."""
+    cleaned = _NESTED_BRACKETS_RE.sub("", str(val or ""))
+    return _MULTI_SPACE_RE.sub(" ", cleaned).strip(" ,;")
+
+
 def to_float(val: Any) -> float | None:
     if val is None or val == "":
         return None
     if isinstance(val, (int, float)):
-        return float(val)
-    m = re.search(r"-?\d+(?:\.\d+)?", str(val).replace(",", "."))
+        fval = float(val)
+        return fval if pd.notna(fval) else None
+    m = _NUM_RE.search(str(val).replace(",", "."))
     return float(m.group(0)) if m else None
 
 
@@ -78,7 +89,7 @@ def is_non_food(name: str) -> bool:
 
 def find_sheet(wb: openpyxl.Workbook, preferred: str, fallbacks: list[str]) -> str | None:
     names_lower = {s.lower(): s for s in wb.sheetnames}
-    for candidate in [preferred, *fallbacks]:
+    for candidate in (preferred, *fallbacks):
         if candidate.lower() in names_lower:
             return names_lower[candidate.lower()]
     return None
@@ -93,7 +104,7 @@ def load_ingredients_tab(wb: openpyxl.Workbook, sheet_name: str) -> dict[str, di
         "item", "raw ingredient", "raw_ingredient",
     }
 
-    header_idx = None
+    header_idx: int | None = None
     col: dict[str, int] = {}
     for i, r in enumerate(rows[:15]):
         headers = [norm(h) for h in r]
@@ -122,8 +133,9 @@ def load_ingredients_tab(wb: openpyxl.Workbook, sheet_name: str) -> dict[str, di
 
     def pick(*names: str) -> int | None:
         for n in names:
-            if norm(n) in col:
-                return col[norm(n)]
+            key = norm(n)
+            if key in col:
+                return col[key]
         return None
 
     idx_name = pick(*name_aliases)
@@ -142,17 +154,17 @@ def load_ingredients_tab(wb: openpyxl.Workbook, sheet_name: str) -> dict[str, di
     lookup: dict[str, dict[str, Any]] = {}
     for r in rows[header_idx + 1:]:
         raw_name = r[idx_name] if idx_name is not None and idx_name < len(r) else None
-        if not raw_name:
-            continue
-        if is_non_food(str(raw_name)):
+        if not raw_name or is_non_food(str(raw_name)):
             continue
 
         key = norm(raw_name)
-        friendly = (
-            str(r[idx_friendly]).strip()
+        raw_friendly = (
+            r[idx_friendly]
             if idx_friendly is not None and idx_friendly < len(r) and r[idx_friendly]
-            else str(raw_name).strip()
+            else raw_name
         )
+        friendly = clean_display_ingredient(raw_friendly) or str(raw_name).strip()
+
         allergens_raw = (
             str(r[idx_allergens]).strip()
             if idx_allergens is not None and idx_allergens < len(r) and r[idx_allergens]
@@ -189,7 +201,7 @@ def load_recipes_matrix(wb: openpyxl.Workbook, sheet_name: str) -> dict[str, dic
     ws = wb[sheet_name]
     rows = list(ws.iter_rows(values_only=True))
 
-    prod_row_idx = None
+    prod_row_idx: int | None = None
     for i, r in enumerate(rows[:15]):
         if r and norm(r[0]) in {"product name", "product_name"}:
             prod_row_idx = i
@@ -254,15 +266,17 @@ def main() -> None:
     parser.add_argument("--apply", action="store_true", help="Write output CSVs (default is dry-run)")
     args = parser.parse_args()
 
-    wb = openpyxl.load_workbook(args.xlsx, data_only=True)
-    ing_sheet = find_sheet(wb, args.ingredients_sheet, ["Raw_Ingredients", "Ingredients"])
-    rec_sheet = find_sheet(wb, args.recipes_sheet, ["Bake_Recipes", "Recipes"])
+    wb = openpyxl.load_workbook(args.xlsx, data_only=True, read_only=True)
+    try:
+        ing_sheet = find_sheet(wb, args.ingredients_sheet, ["Raw_Ingredients", "Ingredients"])
+        rec_sheet = find_sheet(wb, args.recipes_sheet, ["Bake_Recipes", "Recipes"])
+        if not ing_sheet or not rec_sheet:
+            raise ValueError(f"Missing required sheet. Found: {wb.sheetnames}")
 
-    if not ing_sheet or not rec_sheet:
-        raise ValueError(f"Missing required sheet. Found: {wb.sheetnames}")
-
-    ing_lookup = load_ingredients_tab(wb, ing_sheet)
-    recipes = load_recipes_matrix(wb, rec_sheet)
+        ing_lookup = load_ingredients_tab(wb, ing_sheet)
+        recipes = load_recipes_matrix(wb, rec_sheet)
+    finally:
+        wb.close()
 
     print(f"Loaded {len(ing_lookup)} ingredients from '{ing_sheet}'")
     print(f"Loaded {len(recipes)} recipes from '{rec_sheet}': {[r['product_name'] for r in recipes.values()]}")
@@ -275,11 +289,14 @@ def main() -> None:
     warnings: list[str] = []
     allergen_rows: list[dict[str, str]] = []
 
-    for col in ("Macros", "Ingredients"):
+    for col in ("Macros", "Ingredients", "Allergen_Labels", "Unit_Weight_g"):
         if col not in menu_df.columns:
             menu_df[col] = ""
-        else:
-            menu_df[col] = ""
+
+    menu_df["Macros"] = ""
+    menu_df["Ingredients"] = ""
+    menu_df["Allergen_Labels"] = ""
+    menu_df["Unit_Weight_g"] = ""
 
     for idx, row in menu_df.iterrows():
         name = str(row.get("Name", "")).strip()
@@ -293,6 +310,8 @@ def main() -> None:
 
         total_g = 0.0
         macro_counted_g = 0.0
+        fibre_counted_g = 0.0
+        salt_counted_g = 0.0
         totals = {
             "kcal": 0.0,
             "protein": 0.0,
@@ -318,20 +337,21 @@ def main() -> None:
                 continue
 
             fname = info["friendly_name"]
-            if norm(fname) not in seen_friendly:
-                seen_friendly.add(norm(fname))
+            fkey = norm(fname)
+            if fkey and fkey not in seen_friendly:
+                seen_friendly.add(fkey)
                 friendly_list.append(fname)
 
             allergens.update(info["allergens"])
             total_g += grams
 
             row_complete = True
-            for k, col_k in [
+            for k, col_k in (
                 ("kcal", "kcal_100g"),
                 ("protein", "protein_g_100g"),
                 ("carbs", "carbs_g_100g"),
                 ("fat", "fat_g_100g"),
-            ]:
+            ):
                 val = info[col_k]
                 if val is None:
                     row_complete = False
@@ -344,20 +364,27 @@ def main() -> None:
             else:
                 partial_ingredients.add(ing_ref)
 
-            for k, col_k in [
-                ("saturates", "saturates_g_100g"),
-                ("sugars", "sugars_g_100g"),
-                ("fibre", "fibre_g_100g"),
-                ("salt", "salt_g_100g"),
-            ]:
+            for k, col_k in (("saturates", "saturates_g_100g"), ("sugars", "sugars_g_100g")):
                 val = info[col_k]
                 if val is not None:
                     totals[k] += (grams / 100.0) * val
 
+            if info["fibre_g_100g"] is not None:
+                totals["fibre"] += (grams / 100.0) * info["fibre_g_100g"]
+                fibre_counted_g += grams
+            if info["salt_g_100g"] is not None:
+                totals["salt"] += (grams / 100.0) * info["salt_g_100g"]
+                salt_counted_g += grams
+
         menu_df.at[idx, "Ingredients"] = ", ".join(friendly_list)
 
         unit_g = rec["unit_weight_g"]
+        menu_df.at[idx, "Unit_Weight_g"] = str(unit_g or "")
         scale = (unit_g / total_g) if (unit_g and total_g > 0) else 0.0
+
+        allergen_codes_str = ", ".join(sorted(allergens))
+        allergen_labels_str = ", ".join(ALLERGEN_LABELS.get(a, a) for a in sorted(allergens))
+        menu_df.at[idx, "Allergen_Labels"] = allergen_labels_str
 
         if scale > 0 and macro_counted_g > 0:
             kcal_u = totals["kcal"] * scale
@@ -365,9 +392,21 @@ def main() -> None:
             carb_u = totals["carbs"] * scale
             fat_u = totals["fat"] * scale
             suffix = f" (partial, excl. {len(partial_ingredients)})" if partial_ingredients else ""
+
+            extras: list[str] = []
+            if fibre_counted_g > 0:
+                fibre_u = totals["fibre"] * scale
+                fibre_tag = "" if fibre_counted_g >= total_g * 0.99 else " (est.)"
+                extras.append(f"{fibre_u:.1f}g Fibre{fibre_tag}")
+            if salt_counted_g > 0:
+                salt_u = totals["salt"] * scale
+                salt_tag = "" if salt_counted_g >= total_g * 0.99 else " (est.)"
+                extras.append(f"{salt_u:.2f}g Salt{salt_tag}")
+
+            extra_segment = f" | {' | '.join(extras)}" if extras else ""
             menu_df.at[idx, "Macros"] = (
                 f"~{kcal_u:.0f} kcal{suffix} | {pro_u:.1f}g Protein | "
-                f"{carb_u:.1f}g Carbohydrates | {fat_u:.1f}g Fat"
+                f"{carb_u:.1f}g Carbohydrates | {fat_u:.1f}g Fat{extra_segment}"
             )
             if partial_ingredients:
                 unique_missing = sorted(set(missing_items))
@@ -382,8 +421,8 @@ def main() -> None:
             {
                 "Name": name,
                 "Unit_Weight_g": str(unit_g or ""),
-                "Allergen_Codes": ", ".join(sorted(allergens)),
-                "Allergen_Labels": ", ".join(ALLERGEN_LABELS.get(a, a) for a in sorted(allergens)),
+                "Allergen_Codes": allergen_codes_str,
+                "Allergen_Labels": allergen_labels_str,
             }
         )
 
@@ -396,6 +435,8 @@ def main() -> None:
             print(" -", w)
 
     if args.apply:
+        args.out_menu.parent.mkdir(parents=True, exist_ok=True)
+        args.out_allergens.parent.mkdir(parents=True, exist_ok=True)
         menu_df.to_csv(args.out_menu, index=False)
         with args.out_allergens.open("w", newline="", encoding="utf-8") as f:
             writer = csv.DictWriter(

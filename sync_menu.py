@@ -64,6 +64,14 @@ GITIGNORE_ENTRIES = [
     ".drive_cooldown.json",
 ]
 
+_MULTI_SPACE_RE = re.compile(r"\s+")
+_PARTIAL_RE = re.compile(r"\s*\(partial[^)]*\)", flags=re.IGNORECASE)
+_MACRO_P_RE = re.compile(r"\b(\d+(?:\.\d+)?\s*g)\s+P\b")
+_MACRO_C_RE = re.compile(r"\b(\d+(?:\.\d+)?\s*g)\s+C\b")
+_MACRO_F_RE = re.compile(r"\b(\d+(?:\.\d+)?\s*g)\s+F\b")
+_CARBS_RE = re.compile(r"\bCarbs\b", flags=re.IGNORECASE)
+_NESTED_BRACKETS_RE = re.compile(r"\s*[\(\[][^)\]]*[\)\]]")
+
 
 def load_config() -> dict:
     cfg = configparser.ConfigParser()
@@ -90,17 +98,33 @@ def load_config() -> dict:
 
 
 def format_macros(raw_macros: str, include_partial_note: bool = False) -> str:
-    """Ensure Protein, Carbohydrates, and Fat are spelled out in full without abbreviations."""
-    text = re.sub(r"\s+", " ", (raw_macros or "").strip())
+    """Ensure Protein, Carbohydrates, Fat, Fibre, and Salt read clearly without abbreviations."""
+    text = _MULTI_SPACE_RE.sub(" ", (raw_macros or "").strip())
     if not text:
         return ""
     if not include_partial_note:
-        text = re.sub(r"\s*\(partial[^)]*\)", "", text, flags=re.IGNORECASE)
-    text = re.sub(r"\b(\d+(?:\.\d+)?\s*g)\s+P\b", r"\1 Protein", text)
-    text = re.sub(r"\b(\d+(?:\.\d+)?\s*g)\s+C\b", r"\1 Carbohydrates", text)
-    text = re.sub(r"\b(\d+(?:\.\d+)?\s*g)\s+F\b", r"\1 Fat", text)
-    text = re.sub(r"\bCarbs\b", "Carbohydrates", text, flags=re.IGNORECASE)
+        text = _PARTIAL_RE.sub("", text)
+    text = _MACRO_P_RE.sub(r"\1 Protein", text)
+    text = _MACRO_C_RE.sub(r"\1 Carbohydrates", text)
+    text = _MACRO_F_RE.sub(r"\1 Fat", text)
+    text = _CARBS_RE.sub("Carbohydrates", text)
     return text.strip()
+
+
+def clean_recipe_ingredients(raw_ingredients: str) -> str:
+    """Strip nested sub-ingredient lists so only top-level recipe ingredients display."""
+    text = _NESTED_BRACKETS_RE.sub("", (raw_ingredients or ""))
+    parts = [_MULTI_SPACE_RE.sub(" ", p).strip(" ,;") for p in re.split(r"[,;]", text)]
+    seen: set[str] = set()
+    cleaned: list[str] = []
+    for part in parts:
+        if not part:
+            continue
+        key = part.lower()
+        if key not in seen:
+            seen.add(key)
+            cleaned.append(part)
+    return ", ".join(cleaned)
 
 
 def _format_weight_g(raw_weight: str) -> str:
@@ -118,7 +142,7 @@ def _format_weight_g(raw_weight: str) -> str:
 
 def format_macro_basis(unit_note: str, item_name: str = "", unit_weight_g: str = "") -> str:
     """Return an unambiguous per-single-item macro basis with approx. serving weight."""
-    raw = re.sub(r"\s+", " ", (unit_note or "").strip())
+    raw = _MULTI_SPACE_RE.sub(" ", (unit_note or "").strip())
     lower = raw.lower()
     name_lower = (item_name or "").strip().lower()
 
@@ -153,8 +177,8 @@ def format_macro_basis(unit_note: str, item_name: str = "", unit_weight_g: str =
 
 
 def format_price_unit(price: str, unit_note: str) -> str:
-    p = re.sub(r"\s+", " ", (price or "").strip())
-    u = re.sub(r"\s+", " ", (unit_note or "").strip())
+    p = _MULTI_SPACE_RE.sub(" ", (price or "").strip())
+    u = _MULTI_SPACE_RE.sub(" ", (unit_note or "").strip())
     if not u:
         return p
     if u.startswith("/"):
@@ -163,12 +187,12 @@ def format_price_unit(price: str, unit_note: str) -> str:
 
 
 def _format_allergens_line(row: dict) -> str:
-    labels = re.sub(r"\s+", " ", (row.get("Allergen_Labels") or "").strip())
-    codes = re.sub(r"\s+", " ", (row.get("Allergen_Codes") or "").strip())
+    labels = _MULTI_SPACE_RE.sub(" ", (row.get("Allergen_Labels") or "").strip())
+    codes = _MULTI_SPACE_RE.sub(" ", (row.get("Allergen_Codes") or "").strip())
     chosen = labels or codes
     if chosen:
         return f"Allergens: {chosen}"
-    return "Allergens: Check with baker / see ingredients"
+    return "Allergens: Shared kitchen — check with baker"
 
 
 def ensure_gitignore() -> None:
@@ -339,9 +363,9 @@ def normalize_images() -> dict:
         if f.is_file() and f.suffix.lower() in valid_exts
     )
 
-    processed = []
-    skipped = []
-    failed = []
+    processed: list[str] = []
+    skipped: list[str] = []
+    failed: list[tuple[str, str]] = []
 
     for raw_file in raw_files:
         stem = raw_file.stem
@@ -517,17 +541,22 @@ def render_banner_html(banner_row: dict | None, asset_ver: str = "") -> str:
     </div>"""
 
 
+def _escape_js_single(val: str) -> str:
+    return val.replace("\\", "\\\\").replace("'", "\\'")
+
+
 def render_card(row: dict, asset_ver: str = "", ordering_paused: bool = False) -> str:
     name = html.escape((row.get("Name") or "").strip())
     price = html.escape((row.get("Price") or "").strip())
     raw_unit_note = (row.get("Unit_Note") or "").strip()
     badge = html.escape((row.get("Badge") or "").strip())
     description = html.escape((row.get("Description") or "").strip())
-    ingredients = html.escape(re.sub(r"\s+", " ", (row.get("Ingredients") or "").strip()))
+    ingredients = html.escape(clean_recipe_ingredients(row.get("Ingredients") or ""))
     macros = html.escape(format_macros(row.get("Macros", ""), include_partial_note=False))
     macro_basis = html.escape(
         format_macro_basis(raw_unit_note, name, row.get("Unit_Weight_g", ""))
     )
+    allergens_text = html.escape(_format_allergens_line(row))
     icon = html.escape((row.get("Icon") or "fa-bread-slice").strip() or "fa-bread-slice")
     photo_stem = Path((row.get("Photo") or "").strip()).stem
     tags = [html.escape(t.strip()) for t in (row.get("Tags") or "").split(",") if t.strip()]
@@ -561,9 +590,16 @@ def render_card(row: dict, asset_ver: str = "", ordering_paused: bool = False) -
     )
 
     ingredients_html = (
-        f'<p class="text-xs text-earthCharcoal/65 leading-relaxed mb-4">'
+        f'<p class="text-xs text-earthCharcoal/65 leading-relaxed mb-2">'
         f'<span class="font-semibold text-earthCharcoal/80">Ingredients:</span> {ingredients}</p>'
         if ingredients
+        else ""
+    )
+
+    allergens_html = (
+        f'<p class="text-xs text-earthCharcoal/70 leading-relaxed mb-4">'
+        f'<span class="font-semibold text-terracotta/90">{allergens_text}</span></p>'
+        if allergens_text
         else ""
     )
 
@@ -572,8 +608,8 @@ def render_card(row: dict, asset_ver: str = "", ordering_paused: bool = False) -
         for tag in tags
     )
 
-    js_name = name.replace("'", "\\'")
-    js_price = price.replace("'", "\\'")
+    js_name = _escape_js_single(name)
+    js_price = _escape_js_single(price)
 
     if is_sold_out:
         button_html = (
@@ -616,6 +652,7 @@ def render_card(row: dict, asset_ver: str = "", ordering_paused: bool = False) -
                         </p>
                         {macros_html}
                         {ingredients_html}
+                        {allergens_html}
                     </div>
                     <div>
                         <div class="flex flex-wrap gap-1.5 mb-6">
@@ -693,13 +730,12 @@ def draw_slip(
             if curr_y < col_bottom + 4 * mm:
                 break
 
-            name = re.sub(r"\s+", " ", (row.get("Name") or "").strip())
+            name = _MULTI_SPACE_RE.sub(" ", (row.get("Name") or "").strip())
             raw_unit_note = (row.get("Unit_Note") or "").strip()
             price_str = format_price_unit(row.get("Price", ""), raw_unit_note)
-            ingredients = re.sub(
-                r"\s+",
-                " ",
-                ((row.get("Ingredients") or "").strip() or (row.get("Tags") or "").strip()),
+            ingredients = (
+                clean_recipe_ingredients(row.get("Ingredients") or "")
+                or (row.get("Tags") or "").strip()
             )
             macros_body = format_macros(row.get("Macros", ""), include_partial_note=False)
             basis_label = format_macro_basis(raw_unit_note, name, row.get("Unit_Weight_g", ""))
@@ -745,7 +781,12 @@ def draw_slip(
             max_text_w = (col_x + col_w) - text_x - 1.0 * mm
             c.setFont("Helvetica", 6.5)
             c.setFillColor(colors.HexColor("#444444"))
-            ing_lines = simpleSplit(f"Ingredients: {ingredients}" if ingredients else "", "Helvetica", 6.5, max_text_w)
+            ing_lines = simpleSplit(
+                f"Ingredients: {ingredients}" if ingredients else "",
+                "Helvetica",
+                6.5,
+                max_text_w,
+            )
             for line in ing_lines:
                 c.drawString(text_x, line_y, line)
                 line_y -= 2.4 * mm
@@ -945,10 +986,12 @@ def main() -> None:
     for row in rows:
         key = (row.get("Name") or "").strip().lower()
         if key in allergens_map:
-            row.setdefault("Allergen_Codes", allergens_map[key]["codes"])
-            row.setdefault("Allergen_Labels", allergens_map[key]["labels"])
-            if allergens_map[key].get("unit_weight_g"):
-                row.setdefault("Unit_Weight_g", allergens_map[key]["unit_weight_g"])
+            if not (row.get("Allergen_Codes") or "").strip():
+                row["Allergen_Codes"] = allergens_map[key]["codes"]
+            if not (row.get("Allergen_Labels") or "").strip():
+                row["Allergen_Labels"] = allergens_map[key]["labels"]
+            if allergens_map[key].get("unit_weight_g") and not (row.get("Unit_Weight_g") or "").strip():
+                row["Unit_Weight_g"] = allergens_map[key]["unit_weight_g"]
     print(f"  [SHEET] Loaded {len(rows)} row(s) from {menu_source.relative_to(BASE_DIR)}.")
 
     current_fp = {
@@ -966,7 +1009,7 @@ def main() -> None:
     prev_fp = _load_sync_state()
 
     print("[STEP 3/4] Detecting changes...")
-    changes = []
+    changes: list[str] = []
     if not prev_fp:
         changes.append("initial-state")
     else:

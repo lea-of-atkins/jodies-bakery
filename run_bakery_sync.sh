@@ -12,10 +12,16 @@ STATE_FILE="$DATA_DIR/.sync_inputs.sha256"
 FORCE="${1:-}"
 
 mkdir -p "$DATA_DIR"
+umask 022
 
 log() {
   echo "[$(date -Iseconds)] $*"
 }
+
+cleanup() {
+  rm -f "$DATA_DIR/.Jodies_Artisan_Bakery_Costing_Model.xlsx.tmp" "$DATA_DIR/.menu_cache.csv.tmp"
+}
+trap cleanup EXIT
 
 # 1. Atomically pull the latest costing workbook from Google Drive (hard 60s timeout)
 log "Starting bakery sync from '$RCLONE_REMOTE'"
@@ -35,10 +41,10 @@ fi
 
 # 2. Atomically refresh menu_cache.csv from config.ini (hard 30s timeout)
 if [ -f "$CONFIG_INI" ]; then
-  MENU_CSV_URL="$(grep -m1 '^sheet_csv_url' "$CONFIG_INI" | cut -d'=' -f2- | xargs || true)"
+  MENU_CSV_URL="$(awk -F'=' '/^[[:space:]]*sheet_csv_url[[:space:]]*=/{sub(/^[^=]*=/,""); gsub(/^[[:space:]]+|[[:space:]]+$/,""); print; exit}' "$CONFIG_INI" || true)"
   if [ -n "$MENU_CSV_URL" ]; then
     MENU_TMP="$DATA_DIR/.menu_cache.csv.tmp"
-    if curl -fsSL --max-time 30 "$MENU_CSV_URL" -o "$MENU_TMP"; then
+    if curl -fsSL --proto '=https' --max-time 30 "$MENU_CSV_URL" -o "$MENU_TMP"; then
       mv -f "$MENU_TMP" "$MENU_CSV"
     else
       rm -f "$MENU_TMP"
@@ -77,5 +83,7 @@ log "Running sync_menu.py..."
 "$PYTHON" "$DIR/sync_menu.py"
 
 # 5. Record fingerprint only after both steps succeed
-echo "$NEW_HASH" > "$STATE_FILE"
+HASH_TMP="$STATE_FILE.tmp"
+printf '%s\n' "$NEW_HASH" > "$HASH_TMP"
+mv -f "$HASH_TMP" "$STATE_FILE"
 log "Sync complete. Saved input fingerprint ${NEW_HASH:0:12}..."
