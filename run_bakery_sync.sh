@@ -21,6 +21,15 @@ for arg in "$@"; do
 done
 
 mkdir -p "$DATA_DIR"
+
+# Keep sync.log under ~256 KB by retaining the latest 1,000 lines
+if [[ -f "$LOG_FILE" ]]; then
+  log_size=$(stat -c%s "$LOG_FILE" 2>/dev/null || echo 0)
+  if (( log_size > 262144 )); then
+    tail -n 1000 "$LOG_FILE" > "${LOG_FILE}.tmp" && mv "${LOG_FILE}.tmp" "$LOG_FILE"
+  fi
+fi
+
 exec >>"$LOG_FILE" 2>&1
 
 ts() { date -u +"%Y-%m-%dT%H:%M:%S+00:00"; }
