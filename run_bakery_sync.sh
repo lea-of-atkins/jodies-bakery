@@ -1,89 +1,77 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-DIR="/home/leaandjodie/workspace/jodies-bakery"
-DATA_DIR="$DIR/data"
-PYTHON="$DIR/venv/bin/python"
-XLSX="$DATA_DIR/Jodies_Artisan_Bakery_Costing_Model.xlsx"
-MENU_CSV="$DATA_DIR/menu_cache.csv"
-CONFIG_INI="$DIR/config.ini"
-RCLONE_REMOTE="gdrive:Jodie's Bakery/Jodies_Artisan_Bakery_Costing_Model.xlsx"
-STATE_FILE="$DATA_DIR/.sync_inputs.sha256"
-FORCE="${1:-}"
+BASE_DIR="/home/leaandjodie/workspace/jodies-bakery"
+DATA_DIR="$BASE_DIR/data"
+VENV_PY="$BASE_DIR/venv/bin/python"
+XLSX_REMOTE="gdrive:Jodie's Bakery/Jodies_Artisan_Bakery_Costing_Model.xlsx"
+XLSX_LOCAL="$DATA_DIR/Jodies_Artisan_Bakery_Costing_Model.xlsx"
+HASH_FILE="$DATA_DIR/.sync_inputs.sha256"
+LOG_FILE="$BASE_DIR/sync.log"
+
+FORCE=0
+EXTRA_ARGS=()
+for arg in "$@"; do
+  if [[ "$arg" == "--force" ]]; then
+    FORCE=1
+  else
+    EXTRA_ARGS+=("$arg")
+  fi
+done
 
 mkdir -p "$DATA_DIR"
-umask 022
+exec >>"$LOG_FILE" 2>&1
 
-log() {
-  echo "[$(date -Iseconds)] $*"
-}
+ts() { date -u +"%Y-%m-%dT%H:%M:%S+00:00"; }
 
-cleanup() {
-  rm -f "$DATA_DIR/.Jodies_Artisan_Bakery_Costing_Model.xlsx.tmp" "$DATA_DIR/.menu_cache.csv.tmp"
-}
-trap cleanup EXIT
+echo "[$(ts)] Starting bakery sync from '$XLSX_REMOTE'"
 
-# 1. Atomically pull the latest costing workbook from Google Drive (hard 60s timeout)
-log "Starting bakery sync from '$RCLONE_REMOTE'"
-XLSX_TMP="$DATA_DIR/.Jodies_Artisan_Bakery_Costing_Model.xlsx.tmp"
-if timeout 60 rclone copyto "$RCLONE_REMOTE" "$XLSX_TMP"; then
-  mv -f "$XLSX_TMP" "$XLSX"
-  log "Downloaded $XLSX ($(wc -c < "$XLSX") bytes)"
+if command -v rclone >/dev/null 2>&1; then
+  rclone copyto "$XLSX_REMOTE" "$XLSX_LOCAL" --transfers 1 --checkers 1
+  if [[ -f "$XLSX_LOCAL" ]]; then
+    size_bytes=$(stat -c%s "$XLSX_LOCAL")
+    echo "[$(ts)] Downloaded $XLSX_LOCAL (${size_bytes} bytes)"
+  fi
 else
-  rm -f "$XLSX_TMP"
-  if [ -f "$XLSX" ]; then
-    log "WARNING: rclone download failed or timed out after 60s; keeping existing workbook."
-  else
-    log "ERROR: $XLSX does not exist and rclone download failed."
-    exit 1
-  fi
+  echo "[$(ts)] Warning: rclone not found; using existing $XLSX_LOCAL"
 fi
 
-# 2. Atomically refresh menu_cache.csv from config.ini (hard 30s timeout)
-if [ -f "$CONFIG_INI" ]; then
-  MENU_CSV_URL="$(awk -F'=' '/^[[:space:]]*sheet_csv_url[[:space:]]*=/{sub(/^[^=]*=/,""); gsub(/^[[:space:]]+|[[:space:]]+$/,""); print; exit}' "$CONFIG_INI" || true)"
-  if [ -n "$MENU_CSV_URL" ]; then
-    MENU_TMP="$DATA_DIR/.menu_cache.csv.tmp"
-    if curl -fsSL --proto '=https' --max-time 30 "$MENU_CSV_URL" -o "$MENU_TMP"; then
-      mv -f "$MENU_TMP" "$MENU_CSV"
-    else
-      rm -f "$MENU_TMP"
-      log "WARNING: Failed to refresh menu_cache.csv (or timed out after 30s); keeping existing copy."
-    fi
-  fi
+compute_fingerprint() {
+  sha256sum \
+    "$XLSX_LOCAL" \
+    "$BASE_DIR/template.html" \
+    "$BASE_DIR/sync_menu.py" \
+    "$BASE_DIR/build_nutrition.py" \
+    "$BASE_DIR/config.ini" 2>/dev/null | sha256sum | awk '{print $1}'
+}
+
+current_hash="$(compute_fingerprint)"
+prev_hash=""
+if [[ -f "$HASH_FILE" ]]; then
+  prev_hash="$(awk '{print $1}' "$HASH_FILE" || true)"
 fi
 
-if [ ! -f "$MENU_CSV" ]; then
-  log "ERROR: $MENU_CSV does not exist and could not be downloaded."
-  exit 1
-fi
-
-# 3. Compute SHA-256 fingerprint of both input files
-NEW_HASH="$(sha256sum "$XLSX" "$MENU_CSV" | sha256sum | awk '{print $1}')"
-OLD_HASH=""
-if [ -f "$STATE_FILE" ]; then
-  OLD_HASH="$(cat "$STATE_FILE")"
-fi
-
-if [ "$FORCE" != "--force" ] && [ "$NEW_HASH" = "$OLD_HASH" ]; then
-  log "No changes detected in Excel workbook or menu CSV (sha256=${NEW_HASH:0:12}...). Skipping rebuild."
+if [[ "$FORCE" -eq 0 && -n "$current_hash" && "$current_hash" == "$prev_hash" && -f "$BASE_DIR/index.html" && -f "$BASE_DIR/order_slips_a4.pdf" ]]; then
+  echo "[$(ts)] No changes detected in Excel workbook or build inputs (sha256=${current_hash:0:12}...). Skipping rebuild."
   exit 0
 fi
 
-# 4. Run nutrition enrichment & site sync
-log "Changes detected (sha256=${NEW_HASH:0:12}...). Running build_nutrition.py..."
-"$PYTHON" "$DIR/build_nutrition.py" \
-  --xlsx "$XLSX" \
-  --menu-csv "$MENU_CSV" \
-  --out-menu "$DATA_DIR/menu_enriched.csv" \
-  --out-allergens "$DATA_DIR/allergens_summary.csv" \
-  --apply
+if [[ "$FORCE" -eq 1 ]]; then
+  echo "[$(ts)] --force specified; rebuilding nutrition, site, and packing sheet."
+else
+  echo "[$(ts)] Input change detected (sha256=${current_hash:0:12}...); running build pipeline."
+fi
 
-log "Running sync_menu.py..."
-"$PYTHON" "$DIR/sync_menu.py"
+PY_BIN="$VENV_PY"
+if [[ ! -x "$PY_BIN" ]]; then
+  PY_BIN="python3"
+fi
 
-# 5. Record fingerprint only after both steps succeed
-HASH_TMP="$STATE_FILE.tmp"
-printf '%s\n' "$NEW_HASH" > "$HASH_TMP"
-mv -f "$HASH_TMP" "$STATE_FILE"
-log "Sync complete. Saved input fingerprint ${NEW_HASH:0:12}..."
+if [[ -f "$BASE_DIR/build_nutrition.py" ]]; then
+  "$PY_BIN" "$BASE_DIR/build_nutrition.py"
+fi
+
+"$PY_BIN" "$BASE_DIR/sync_menu.py" --force "${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"}"
+
+printf '%s\n' "$current_hash" >"$HASH_FILE"
+echo "[$(ts)] Sync completed successfully."
