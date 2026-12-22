@@ -679,6 +679,11 @@ def render_card(row: dict, asset_ver: str = "", ordering_paused: bool = False) -
                 </div>"""
 
 
+def _pdf_safe_text(text: str) -> str:
+    """Keep text crisp for Helvetica/ReportLab and avoid awkward glyph substitutions."""
+    return (text or "").replace("≈", "~").replace("–", "-").replace("—", "-")
+
+
 def draw_slip(
     c: canvas.Canvas,
     x: float,
@@ -688,171 +693,217 @@ def draw_slip(
     rows: list[dict],
     cfg: dict,
 ) -> None:
-    """Draw a clean, consistent 3-up A4 (210x99mm) With Compliments + 2-column Order slip."""
-    pad = 4.5 * mm
+    """Draw a clean, legible 2-up A4 (~210x148.5mm) With Compliments + 2-column Order slip."""
+    pad = 6.0 * mm
     qr_file = ensure_qr_code(cfg["site_url"])
 
-    bar_h = 8.0 * mm
+    # Header bar
+    bar_h = 9.0 * mm
     c.setFillColor(colors.HexColor("#222222"))
     c.rect(x + pad, y + h - pad - bar_h, w - 2 * pad, bar_h, stroke=0, fill=1)
 
-    emblem_r = 2.8 * mm
-    emblem_cx = x + pad + 4.4 * mm
+    emblem_r = 3.1 * mm
+    emblem_cx = x + pad + 4.8 * mm
     emblem_cy = y + h - pad - (bar_h / 2)
     c.setFillColor(colors.HexColor("#555555"))
     c.circle(emblem_cx, emblem_cy, emblem_r, stroke=0, fill=1)
-    c.setFont("Helvetica-Bold", 8.2)
+    c.setFont("Helvetica-Bold", 9.0)
     c.setFillColor(colors.white)
-    c.drawCentredString(emblem_cx, emblem_cy - 1.0 * mm, "J")
+    c.drawCentredString(emblem_cx, emblem_cy - 1.1 * mm, "J")
 
-    c.setFont("Helvetica-Bold", 10.5)
+    c.setFont("Helvetica-Bold", 11.5)
     c.setFillColor(colors.white)
-    c.drawString(emblem_cx + emblem_r + 2 * mm, y + h - pad - 5.3 * mm, "Jodie's Artisan Bakery")
+    c.drawString(emblem_cx + emblem_r + 2.5 * mm, y + h - pad - 6.0 * mm, "Jodie's Artisan Bakery")
 
-    c.setFont("Helvetica", 7.2)
-    c.drawRightString(x + w - pad - 2.5 * mm, y + h - pad - 5.3 * mm, "WITH COMPLIMENTS • DUDLEY")
+    c.setFont("Helvetica", 7.8)
+    c.drawRightString(x + w - pad - 3.0 * mm, y + h - pad - 6.0 * mm, "WITH COMPLIMENTS  |  DUDLEY")
 
-    intro_y = y + h - pad - bar_h - 3.4 * mm
-    c.setFont("Helvetica-Oblique", 7.2)
+    # Intro + storage note
+    intro_y = y + h - pad - bar_h - 4.2 * mm
+    c.setFont("Helvetica-Oblique", 7.6)
     c.setFillColor(colors.HexColor("#222222"))
     c.drawString(
         x + pad,
         intro_y,
-        "Small-batch, whole-food bakes crafted Mon–Wed for Tue–Thu local collection. Wild sourdough, real ingredients, zero industrial additives.",
+        "Small-batch whole-food bakes crafted Mon-Wed for Tue-Thu pickup. Store cool & airtight; freeze-friendly.",
     )
 
-    divider_y = intro_y - 2.2 * mm
+    divider_y = intro_y - 2.6 * mm
     c.setStrokeColor(colors.HexColor("#888888"))
-    c.setLineWidth(0.6)
+    c.setLineWidth(0.7)
     c.line(x + pad, divider_y, x + w - pad, divider_y)
 
-    qr_size = 21 * mm
-    col_gap = 6 * mm
+    # Footer / QR reserve zone
+    qr_size = 22.0 * mm
+    footer_reserved_h = qr_size + 3.0 * mm
+    col_gap = 7.0 * mm
     usable_w = w - 2 * pad
     col_w = (usable_w - col_gap) / 2
     col_xs = [x + pad, x + pad + col_w + col_gap]
 
-    list_top_y = divider_y - 4.5 * mm
-    bottom_limit = y + pad + 1.5 * mm
+    list_top_y = divider_y - 5.2 * mm
     mid_idx = (len(rows) + 1) // 2
     columns = [rows[:mid_idx], rows[mid_idx:]]
 
     for col_idx, col_rows in enumerate(columns):
         col_x = col_xs[col_idx]
         curr_y = list_top_y
-        col_bottom = (y + pad + qr_size + 1.5 * mm) if col_idx == 1 else bottom_limit
+        col_bottom = y + pad + footer_reserved_h
 
         for row in col_rows:
-            if curr_y < col_bottom + 4 * mm:
-                break
-
-            name = _MULTI_SPACE_RE.sub(" ", (row.get("Name") or "").strip())
-            raw_unit_note = (row.get("Unit_Note") or "").strip()
-            price_str = format_price_unit(row.get("Price", ""), raw_unit_note)
-            ingredients = (
+            name = _pdf_safe_text(_MULTI_SPACE_RE.sub(" ", (row.get("Name") or "").strip()))
+            raw_unit_note = _pdf_safe_text((row.get("Unit_Note") or "").strip())
+            price_str = _pdf_safe_text(format_price_unit(row.get("Price", ""), raw_unit_note))
+            ingredients = _pdf_safe_text(
                 clean_recipe_ingredients(row.get("Ingredients") or "")
                 or (row.get("Tags") or "").strip()
             )
-            macros_body = format_macros(row.get("Macros", ""), include_partial_note=False)
-            basis_label = format_macro_basis(raw_unit_note, name, row.get("Unit_Weight_g", ""))
+            sub_ingredients = _pdf_safe_text(
+                _MULTI_SPACE_RE.sub(" ", (row.get("Sub_Ingredients") or "").strip())
+            )
+            macros_body = _pdf_safe_text(format_macros(row.get("Macros", ""), include_partial_note=False))
+            basis_label = _pdf_safe_text(
+                format_macro_basis(raw_unit_note, name, row.get("Unit_Weight_g", ""))
+            )
             macros = f"{basis_label}: {macros_body}" if macros_body else ""
-            allergens = _format_allergens_line(row)
+            allergens = _pdf_safe_text(_format_allergens_line(row))
+
             photo_stem = Path((row.get("Photo") or "").strip()).stem
             thumb_path = THUMB_DIR / f"{photo_stem}.jpg"
 
-            box_size = 3.0 * mm
-            c.setStrokeColor(colors.black)
-            c.setLineWidth(0.8)
-            c.rect(col_x, curr_y - (box_size * 0.15), box_size, box_size, stroke=1, fill=0)
+            # Pre-calculate wrapped lines so an item never starts if it cannot fit cleanly
+            box_size = 3.4 * mm
+            text_x = col_x + box_size + 2.0 * mm
+            if photo_stem and thumb_path.exists():
+                text_x += 7.4 * mm
 
-            text_x = col_x + box_size + 1.6 * mm
+            qty_label = "Qty: ___"
+            c.setFont("Helvetica", 7.8)
+            qty_w = c.stringWidth(qty_label, "Helvetica", 7.8) + 2.5 * mm
+            title_max_w = max(20 * mm, (col_x + col_w) - text_x - qty_w)
+            max_text_w = (col_x + col_w) - text_x - 1.0 * mm
+
+            title_text = f"{name} ({price_str})" if price_str else name
+            title_lines = simpleSplit(title_text, "Helvetica-Bold", 8.8, title_max_w) or [title_text]
+            ing_lines = (
+                simpleSplit(f"Ingredients: {ingredients}", "Helvetica", 7.0, max_text_w)
+                if ingredients
+                else []
+            )
+            sub_lines = (
+                simpleSplit(f"Breakdown: {sub_ingredients}", "Helvetica", 6.6, max_text_w)
+                if sub_ingredients
+                else []
+            )
+            macro_lines = (
+                simpleSplit(macros, "Helvetica-Oblique", 6.8, max_text_w)
+                if macros
+                else []
+            )
+            allergen_lines = (
+                simpleSplit(allergens, "Helvetica-Bold", 6.8, max_text_w)
+                if allergens
+                else []
+            )
+
+            block_h = (
+                3.4 * mm
+                + max(0, len(title_lines) - 1) * 3.1 * mm
+                + len(ing_lines) * 2.7 * mm
+                + len(sub_lines) * 2.5 * mm
+                + len(macro_lines) * 2.6 * mm
+                + len(allergen_lines) * 2.6 * mm
+                + 3.0 * mm
+            )
+            if curr_y - block_h < col_bottom:
+                break
+
+            # Checkbox
+            c.setStrokeColor(colors.black)
+            c.setLineWidth(0.9)
+            c.rect(col_x, curr_y - 0.6 * mm, box_size, box_size, stroke=1, fill=0)
+
+            draw_x = col_x + box_size + 2.0 * mm
             if photo_stem and thumb_path.exists():
                 gs_thumb = THUMB_DIR / f"{photo_stem}_gs.jpg"
                 if not gs_thumb.exists() or gs_thumb.stat().st_mtime < thumb_path.stat().st_mtime:
                     with Image.open(thumb_path) as im:
                         im.convert("L").save(gs_thumb, "JPEG", quality=85)
-                c.drawImage(str(gs_thumb), text_x, curr_y - 2.3 * mm, width=5.5 * mm, height=5.5 * mm)
-                text_x += 6.8 * mm
+                c.drawImage(str(gs_thumb), draw_x, curr_y - 2.6 * mm, width=6.0 * mm, height=6.0 * mm)
+                draw_x += 7.4 * mm
 
-            qty_label = "Qty: ___"
-            c.setFont("Helvetica", 7.4)
-            qty_w = c.stringWidth(qty_label, "Helvetica", 7.4) + 2.0 * mm
-            title_max_w = (col_x + col_w) - text_x - qty_w
-
-            c.setFont("Helvetica-Bold", 8.4)
+            # Title + Qty
+            c.setFont("Helvetica-Bold", 8.8)
             c.setFillColor(colors.black)
-            title_text = f"{name} ({price_str})"
-            title_lines = simpleSplit(title_text, "Helvetica-Bold", 8.4, title_max_w)
-            c.drawString(text_x, curr_y, title_lines[0] if title_lines else title_text)
+            c.drawString(draw_x, curr_y, title_lines[0])
 
-            c.setFont("Helvetica", 7.4)
+            c.setFont("Helvetica", 7.8)
             c.drawRightString(col_x + col_w, curr_y, qty_label)
 
-            line_y = curr_y - 2.8 * mm
-            if len(title_lines) > 1:
-                c.setFont("Helvetica-Bold", 8.0)
-                c.drawString(text_x, line_y, title_lines[1])
+            line_y = curr_y - 3.2 * mm
+            for extra_title in title_lines[1:]:
+                c.setFont("Helvetica-Bold", 8.4)
+                c.drawString(draw_x, line_y, extra_title)
+                line_y -= 3.1 * mm
+
+            # Top-level ingredients
+            c.setFont("Helvetica", 7.0)
+            c.setFillColor(colors.HexColor("#222222"))
+            for line in ing_lines:
+                c.drawString(draw_x, line_y, line)
+                line_y -= 2.7 * mm
+
+            # Deduplicated sub-ingredient breakdown
+            c.setFont("Helvetica", 6.6)
+            c.setFillColor(colors.HexColor("#555555"))
+            for line in sub_lines:
+                c.drawString(draw_x, line_y, line)
                 line_y -= 2.5 * mm
 
-            max_text_w = (col_x + col_w) - text_x - 1.0 * mm
-            c.setFont("Helvetica", 6.5)
-            c.setFillColor(colors.HexColor("#444444"))
-            ing_lines = simpleSplit(
-                f"Ingredients: {ingredients}" if ingredients else "",
-                "Helvetica",
-                6.5,
-                max_text_w,
-            )
-            for line in ing_lines:
-                c.drawString(text_x, line_y, line)
-                line_y -= 2.4 * mm
+            # Macros (incl. Fibre & Salt)
+            c.setFont("Helvetica-Oblique", 6.8)
+            c.setFillColor(colors.HexColor("#2C2A29"))
+            for mline in macro_lines:
+                c.drawString(draw_x, line_y, mline)
+                line_y -= 2.6 * mm
 
-            if macros:
-                c.setFont("Helvetica-BoldOblique", 6.3)
-                c.setFillColor(colors.HexColor("#222222"))
-                macro_lines = simpleSplit(macros, "Helvetica-BoldOblique", 6.3, max_text_w)
-                for mline in macro_lines:
-                    c.drawString(text_x, line_y, mline)
-                    line_y -= 2.4 * mm
+            # Allergens
+            c.setFont("Helvetica-Bold", 6.8)
+            c.setFillColor(colors.HexColor("#111111"))
+            for aline in allergen_lines:
+                c.drawString(draw_x, line_y, aline)
+                line_y -= 2.6 * mm
 
-            if allergens:
-                c.setFont("Helvetica-Bold", 6.1)
-                c.setFillColor(colors.HexColor("#333333"))
-                allergen_lines = simpleSplit(allergens, "Helvetica-Bold", 6.1, max_text_w)
-                for aline in allergen_lines:
-                    c.drawString(text_x, line_y, aline)
-                    line_y -= 2.3 * mm
+            curr_y = line_y - 2.6 * mm
 
-            curr_y = line_y - 2.0 * mm
-
+    # Footer QR & notes
     qr_x = x + w - pad - qr_size
     qr_y = y + pad
     c.drawImage(str(qr_file), qr_x, qr_y, width=qr_size, height=qr_size)
 
-    text_right_edge = qr_x - 3 * mm
-    c.setFont("Helvetica-Bold", 7.5)
+    text_right_edge = qr_x - 4.0 * mm
+    c.setFont("Helvetica-Bold", 8.0)
     c.setFillColor(colors.black)
-    c.drawRightString(text_right_edge, qr_y + 11.5 * mm, "Scan for weekly menu & WhatsApp orders:")
-    c.setFont("Helvetica", 6.8)
+    c.drawRightString(text_right_edge, qr_y + 13.0 * mm, "Scan for weekly menu & WhatsApp orders:")
+    c.setFont("Helvetica", 7.4)
     c.setFillColor(colors.HexColor("#333333"))
-    c.drawRightString(text_right_edge, qr_y + 6.8 * mm, cfg["display_url"])
-    c.setFont("Helvetica-Oblique", 6.8)
-    c.drawRightString(text_right_edge, qr_y + 2.2 * mm, "Thank you for supporting local baking!")
+    c.drawRightString(text_right_edge, qr_y + 8.0 * mm, _pdf_safe_text(cfg["display_url"]))
+    c.setFont("Helvetica-Oblique", 7.2)
+    c.drawRightString(text_right_edge, qr_y + 3.0 * mm, "Shared home kitchen. Thank you for supporting local baking!")
 
 
 def generate_order_slips_pdf(rows: list[dict], cfg: dict) -> None:
-    """Generate a single A4 sheet containing 3 horizontal DL slips with dashed cut lines."""
+    """Generate a single A4 sheet containing 2 horizontal slips with a dashed cut line."""
     page_w, page_h = A4
-    slip_h = page_h / 3
+    slip_h = page_h / 2.0
 
     c = canvas.Canvas(str(PDF_PATH), pagesize=A4)
-    c.setStrokeColor(colors.HexColor("#CCCCCC"))
-    c.setDash(3, 3)
+    c.setStrokeColor(colors.HexColor("#AAAAAA"))
+    c.setDash(4, 4)
     c.line(0, slip_h, page_w, slip_h)
-    c.line(0, slip_h * 2, page_w, slip_h * 2)
     c.setDash()
 
-    for idx in range(3):
+    for idx in range(2):
         draw_slip(c, 0, idx * slip_h, page_w, slip_h, rows, cfg)
 
     c.save()
