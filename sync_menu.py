@@ -552,6 +552,9 @@ def render_card(row: dict, asset_ver: str = "", ordering_paused: bool = False) -
     badge = html.escape((row.get("Badge") or "").strip())
     description = html.escape((row.get("Description") or "").strip())
     ingredients = html.escape(clean_recipe_ingredients(row.get("Ingredients") or ""))
+    sub_ingredients = html.escape(
+        _MULTI_SPACE_RE.sub(" ", (row.get("Sub_Ingredients") or "").strip())
+    )
     macros = html.escape(format_macros(row.get("Macros", ""), include_partial_note=False))
     macro_basis = html.escape(
         format_macro_basis(raw_unit_note, name, row.get("Unit_Weight_g", ""))
@@ -597,9 +600,21 @@ def render_card(row: dict, asset_ver: str = "", ordering_paused: bool = False) -
     )
 
     allergens_html = (
-        f'<p class="text-xs text-earthCharcoal/70 leading-relaxed mb-4">'
+        f'<p class="text-xs text-earthCharcoal/70 leading-relaxed mb-2">'
         f'<span class="font-semibold text-terracotta/90">{allergens_text}</span></p>'
         if allergens_text
+        else ""
+    )
+
+    sub_ingredients_html = (
+        f'<details class="group mb-4 rounded-xl border border-warmWheat/70 bg-stoneBg/70 px-3 py-2 text-xs text-earthCharcoal/75">'
+        f'<summary class="cursor-pointer list-none flex items-center justify-between font-semibold text-earthCharcoal/85 hover:text-terracotta transition-colors">'
+        f'<span>Full ingredient breakdown</span>'
+        f'<i class="fa-solid fa-chevron-down text-[10px] transition-transform duration-200 group-open:rotate-180"></i>'
+        f'</summary>'
+        f'<p class="mt-2 pt-2 border-t border-warmWheat/50 leading-relaxed text-earthCharcoal/70">{sub_ingredients}</p>'
+        f'</details>'
+        if sub_ingredients
         else ""
     )
 
@@ -653,6 +668,7 @@ def render_card(row: dict, asset_ver: str = "", ordering_paused: bool = False) -
                         {macros_html}
                         {ingredients_html}
                         {allergens_html}
+                        {sub_ingredients_html}
                     </div>
                     <div>
                         <div class="flex flex-wrap gap-1.5 mb-6">

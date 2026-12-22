@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline nutrition, top-level ingredient, and allergen builder for Jodie's Bakery.
+"""Offline nutrition, top-level ingredient, sub-ingredient, and allergen builder for Jodie's Bakery.
 
 Contract:
 - Bake_Recipes:
@@ -8,7 +8,7 @@ Contract:
     * Numeric cell > 0 includes that row's Column A ingredient at that gram weight.
 - Raw_Ingredients:
     * Column A (index 0): Ingredient lookup key (cross-referenced to Bake_Recipes Col A).
-    * Column M (index 12): Explicitly ignored.
+    * Column M (index 12): Sub-ingredients (comma-separated, deduplicated into Sub_Ingredients only).
     * Columns N–U (indices 13–20): Per-100g nutritional data (header-matched with fixed-index fallback).
     * Column V (index 21): Allergens (header-matched with fixed-index fallback).
 """
@@ -74,18 +74,41 @@ ALLERGEN_LABELS = {
     "molluscs": "Molluscs",
 }
 
-# Fixed Excel column index fallbacks (0-based): M=12 (ignored), N=13..U=20, V=21
-COL_IGNORED_M = 12
+ALLERGEN_ALIASES = {
+    "wheat": "gluten_wheat",
+    "gluten": "gluten_wheat",
+    "rye": "gluten_rye",
+    "barley": "gluten_barley",
+    "oat": "gluten_oats",
+    "oats": "gluten_oats",
+    "egg": "eggs",
+    "soya": "soybeans",
+    "soy": "soybeans",
+    "soybean": "soybeans",
+    "nuts": "tree_nuts",
+    "tree_nut": "tree_nuts",
+    "walnut": "tree_nuts",
+    "walnuts": "tree_nuts",
+    "pecan": "tree_nuts",
+    "pecans": "tree_nuts",
+    "sulphite": "sulphites",
+    "sulfite": "sulphites",
+    "sulfites": "sulphites",
+    "sulphur_dioxide": "sulphites",
+}
+
+# Fixed Excel column index fallbacks (0-based): M=12 (sub-ingredients), N=13..U=20, V=21
 FIXED_RAW_INDICES = {
-    "kcal": 13,       # N
-    "fat": 14,        # O
-    "saturates": 15,  # P
-    "carbs": 16,      # Q
-    "sugars": 17,     # R
-    "fibre": 18,      # S
-    "protein": 19,    # T
-    "salt": 20,       # U
-    "allergens": 21,  # V
+    "sub_ingredients": 12,  # M
+    "kcal": 13,             # N
+    "fat": 14,              # O
+    "saturates": 15,        # P
+    "carbs": 16,            # Q
+    "sugars": 17,           # R
+    "fibre": 18,            # S
+    "protein": 19,          # T
+    "salt": 20,             # U
+    "allergens": 21,        # V
 }
 
 _NESTED_BRACKETS_RE = re.compile(r"\s*[\(\[][^)\]]*[\)\]]")
@@ -100,6 +123,11 @@ def norm(val: Any) -> str:
 def norm_product(val: Any) -> str:
     n = norm(val)
     return PRODUCT_ALIASES.get(n, n)
+
+
+def norm_allergen_code(val: str) -> str:
+    key = norm(val).replace(" ", "_")
+    return ALLERGEN_ALIASES.get(key, key)
 
 
 def clean_display_ingredient(val: Any) -> str:
@@ -132,7 +160,7 @@ def find_sheet(wb: openpyxl.Workbook, preferred: str, fallbacks: list[str]) -> s
 
 
 def _get_cell(row: tuple[Any, ...], idx: int | None) -> Any:
-    if idx is None or idx == COL_IGNORED_M or idx >= len(row):
+    if idx is None or idx >= len(row):
         return None
     return row[idx]
 
@@ -150,7 +178,7 @@ def load_ingredients_tab(wb: openpyxl.Workbook, sheet_name: str) -> dict[str, di
     col: dict[str, int] = {}
     for i, r in enumerate(rows[:15]):
         headers = [norm(h) for h in r]
-        candidate = {h: idx for idx, h in enumerate(headers) if h and idx != COL_IGNORED_M}
+        candidate = {h: idx for idx, h in enumerate(headers) if h}
         has_master = any(a in candidate for a in name_aliases)
         has_macro = any(
             k in candidate
@@ -171,12 +199,15 @@ def load_ingredients_tab(wb: openpyxl.Workbook, sheet_name: str) -> dict[str, di
     def pick_or_fallback(fallback_key: str, *names: str) -> int:
         for n in names:
             key = norm(n)
-            if key in col and col[key] != COL_IGNORED_M:
+            if key in col:
                 return col[key]
         return FIXED_RAW_INDICES[fallback_key]
 
     idx_name = 0  # Always Column A
     idx_id = col.get("ingredient_id") or col.get("id") or col.get("code")
+    idx_sub = pick_or_fallback(
+        "sub_ingredients", "sub_ingredients", "sub ingredients", "sub-ingredients", "ingredients"
+    )
     idx_kcal = pick_or_fallback("kcal", "energy kcal", "kcal_100g", "kcal/100g", "calories_100g", "kcal")
     idx_fat = pick_or_fallback("fat", "fat g", "fat_g_100g", "fat_100g", "fat")
     idx_sat = pick_or_fallback("saturates", "of which saturates g", "saturates_g_100g", "saturates")
@@ -199,7 +230,7 @@ def load_ingredients_tab(wb: openpyxl.Workbook, sheet_name: str) -> dict[str, di
 
         allergens_raw = str(_get_cell(r, idx_allergens) or "").strip()
         allergens = {
-            norm(a).replace(" ", "_")
+            norm_allergen_code(a)
             for a in re.split(r"[,;|]", allergens_raw)
             if norm(a)
         }
@@ -207,6 +238,7 @@ def load_ingredients_tab(wb: openpyxl.Workbook, sheet_name: str) -> dict[str, di
         entry = {
             "id": str(_get_cell(r, idx_id) or "").strip() if idx_id is not None else "",
             "raw_name": str(raw_name).strip(),
+            "sub_ingredients": str(_get_cell(r, idx_sub) or "").strip(),
             "kcal_100g": to_float(_get_cell(r, idx_kcal)),
             "fat_g_100g": to_float(_get_cell(r, idx_fat)),
             "saturates_g_100g": to_float(_get_cell(r, idx_sat)),
@@ -320,12 +352,13 @@ def main() -> None:
     warnings: list[str] = []
     allergen_rows: list[dict[str, str]] = []
 
-    for col in ("Macros", "Ingredients", "Allergen_Labels", "Unit_Weight_g"):
+    for col in ("Macros", "Ingredients", "Sub_Ingredients", "Allergen_Labels", "Unit_Weight_g"):
         if col not in menu_df.columns:
             menu_df[col] = ""
 
     menu_df["Macros"] = ""
     menu_df["Ingredients"] = ""
+    menu_df["Sub_Ingredients"] = ""
     menu_df["Allergen_Labels"] = ""
     menu_df["Unit_Weight_g"] = ""
 
@@ -357,10 +390,12 @@ def main() -> None:
         partial_ingredients: set[str] = set()
         display_ingredients: list[str] = []
         seen_display: set[str] = set()
+        sub_ingredients: list[str] = []
+        seen_sub: set[str] = set()
         allergens: set[str] = set()
 
         for ing_ref, grams in rec["items"]:
-            # Display list comes strictly from Bake_Recipes Column A (never Raw_Ingredients Col M)
+            # Display list comes strictly from Bake_Recipes Column A
             disp_name = clean_display_ingredient(ing_ref)
             dkey = norm(disp_name)
             if dkey and dkey not in seen_display:
@@ -373,6 +408,14 @@ def main() -> None:
                 missing_items.append(f"{ing_ref} (row)")
                 partial_ingredients.add(ing_ref)
                 continue
+
+            # Deduplicated sub-ingredients from Raw_Ingredients Column M
+            for part in re.split(r"[,;]", info.get("sub_ingredients") or ""):
+                clean_part = _MULTI_SPACE_RE.sub(" ", part).strip(" ,;")
+                skey = norm(clean_part)
+                if skey and skey not in seen_sub:
+                    seen_sub.add(skey)
+                    sub_ingredients.append(clean_part)
 
             allergens.update(info["allergens"])
             total_g += grams
@@ -409,6 +452,7 @@ def main() -> None:
                 salt_counted_g += grams
 
         menu_df.at[idx, "Ingredients"] = ", ".join(display_ingredients)
+        menu_df.at[idx, "Sub_Ingredients"] = ", ".join(sub_ingredients)
 
         unit_g = rec["unit_weight_g"]
         menu_df.at[idx, "Unit_Weight_g"] = str(unit_g or "")
