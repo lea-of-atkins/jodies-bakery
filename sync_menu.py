@@ -34,18 +34,21 @@ ALLERGENS_CSV_PATH = DATA_DIR / "allergens_summary.csv"
 CACHE_CSV_PATH = DATA_DIR / "menu_cache.csv"
 LEGACY_CACHE_CSV_PATH = BASE_DIR / "menu_cache.csv"
 SYNC_STATE_PATH = BASE_DIR / ".sync_state.json"
-DRIVE_COOLDOWN_PATH = BASE_DIR / ".drive_cooldown.json"
 
 RAW_DIR = BASE_DIR / "images" / "raw"
 WEB_DIR = BASE_DIR / "images" / "web"
 THUMB_DIR = BASE_DIR / "images" / "thumbs"
+
 PLACEHOLDER = "<!-- MENU_CARDS -->"
 BANNER_PLACEHOLDER = "<!-- ANNOUNCEMENT_BANNER -->"
+VALID_IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".heic"}
 
 SINGLE_ITEM_WEIGHT_FALLBACKS = {
     "flapjacks": "75g",
     "fruit flapjacks": "75g",
 }
+
+BREAD_KEYWORDS = ("loaf", "sourdough", "bread")
 
 GITIGNORE_ENTRIES = [
     "venv/",
@@ -71,6 +74,19 @@ _MACRO_C_RE = re.compile(r"\b(\d+(?:\.\d+)?\s*g)\s+C\b")
 _MACRO_F_RE = re.compile(r"\b(\d+(?:\.\d+)?\s*g)\s+F\b")
 _CARBS_RE = re.compile(r"\bCarbs\b", flags=re.IGNORECASE)
 _NESTED_BRACKETS_RE = re.compile(r"\s*[\(\[][^)\]]*[\)\]]")
+
+
+def _collapse_ws(value: str | None) -> str:
+    return _MULTI_SPACE_RE.sub(" ", (value or "").strip())
+
+
+def _escape_js_single(val: str) -> str:
+    return val.replace("\\", "\\\\").replace("'", "\\'")
+
+
+def _pdf_safe_text(text: str) -> str:
+    """Keep text crisp for Helvetica/ReportLab and avoid awkward glyph substitutions."""
+    return (text or "").replace("≈", "~").replace("–", "-").replace("—", "-")
 
 
 def load_config() -> dict:
@@ -99,7 +115,7 @@ def load_config() -> dict:
 
 def format_macros(raw_macros: str, include_partial_note: bool = False) -> str:
     """Ensure Protein, Carbohydrates, Fat, Fibre, and Salt read clearly without abbreviations."""
-    text = _MULTI_SPACE_RE.sub(" ", (raw_macros or "").strip())
+    text = _collapse_ws(raw_macros)
     if not text:
         return ""
     if not include_partial_note:
@@ -113,15 +129,13 @@ def format_macros(raw_macros: str, include_partial_note: bool = False) -> str:
 
 def clean_recipe_ingredients(raw_ingredients: str) -> str:
     """Strip nested sub-ingredient lists so only top-level recipe ingredients display."""
-    text = _NESTED_BRACKETS_RE.sub("", (raw_ingredients or ""))
-    parts = [_MULTI_SPACE_RE.sub(" ", p).strip(" ,;") for p in re.split(r"[,;]", text)]
+    text = _NESTED_BRACKETS_RE.sub("", raw_ingredients or "")
+    parts = [_collapse_ws(p).strip(" ,;") for p in re.split(r"[,;]", text)]
     seen: set[str] = set()
     cleaned: list[str] = []
     for part in parts:
-        if not part:
-            continue
         key = part.lower()
-        if key not in seen:
+        if part and key not in seen:
             seen.add(key)
             cleaned.append(part)
     return ", ".join(cleaned)
@@ -140,9 +154,15 @@ def _format_weight_g(raw_weight: str) -> str:
         return cleaned if cleaned.lower().endswith("g") else f"{cleaned}g"
 
 
+def _is_bread_item(item_name: str, unit_note: str) -> bool:
+    name_l = (item_name or "").strip().lower()
+    unit_l = (unit_note or "").strip().lower()
+    return any(k in name_l for k in BREAD_KEYWORDS) or "loaf" in unit_l
+
+
 def format_macro_basis(unit_note: str, item_name: str = "", unit_weight_g: str = "") -> str:
-    """Return an unambiguous per-single-item macro basis with approx. serving weight."""
-    raw = _MULTI_SPACE_RE.sub(" ", (unit_note or "").strip())
+    """Return an unambiguous per-single-item macro basis with approx. serving/loaf weight."""
+    raw = _collapse_ws(unit_note)
     lower = raw.lower()
     name_lower = (item_name or "").strip().lower()
 
@@ -153,10 +173,10 @@ def format_macro_basis(unit_note: str, item_name: str = "", unit_weight_g: str =
                 weight = fallback
                 break
 
-    loaf_match = re.search(r"single loaf\s*\(([^)]+)\)", lower)
-    if loaf_match:
-        loaf_wt = weight or loaf_match.group(1).replace(" ", "")
-        return f"Per ~{loaf_wt} loaf"
+    if _is_bread_item(item_name, raw):
+        loaf_match = re.search(r"single loaf\s*\(([^)]+)\)", lower)
+        loaf_wt = weight or (loaf_match.group(1).replace(" ", "") if loaf_match else "")
+        return f"Per ~{loaf_wt} loaf" if loaf_wt else "Per loaf"
 
     if "granola" in name_lower or "pouch" in lower:
         weight_match = re.search(r"(\d+\s*g)", lower)
@@ -177,34 +197,29 @@ def format_macro_basis(unit_note: str, item_name: str = "", unit_weight_g: str =
 
 
 def format_price_unit(price: str, unit_note: str) -> str:
-    p = _MULTI_SPACE_RE.sub(" ", (price or "").strip())
-    u = _MULTI_SPACE_RE.sub(" ", (unit_note or "").strip())
+    p = _collapse_ws(price)
+    u = _collapse_ws(unit_note)
     if not u:
         return p
-    if u.startswith("/"):
-        return f"{p} {u}"
-    return f"{p} • {u}"
+    return f"{p} {u}" if u.startswith("/") else f"{p} • {u}"
 
 
 def _format_allergens_line(row: dict) -> str:
-    labels = _MULTI_SPACE_RE.sub(" ", (row.get("Allergen_Labels") or "").strip())
-    codes = _MULTI_SPACE_RE.sub(" ", (row.get("Allergen_Codes") or "").strip())
-    chosen = labels or codes
-    if chosen:
-        return f"Allergens: {chosen}"
-    return "Allergens: Shared kitchen — check with baker"
+    chosen = _collapse_ws(row.get("Allergen_Labels")) or _collapse_ws(row.get("Allergen_Codes"))
+    return f"Allergens: {chosen}" if chosen else "Allergens: Shared kitchen — check with baker"
 
 
 def ensure_gitignore() -> None:
     existing = GITIGNORE_PATH.read_text(encoding="utf-8") if GITIGNORE_PATH.exists() else ""
     lines = set(existing.splitlines())
     missing = [entry for entry in GITIGNORE_ENTRIES if entry not in lines]
-    if missing:
-        updated = existing
-        if updated and not updated.endswith("\n"):
-            updated += "\n"
-        updated += "\n".join(missing) + "\n"
-        GITIGNORE_PATH.write_text(updated, encoding="utf-8")
+    if not missing:
+        return
+    updated = existing
+    if updated and not updated.endswith("\n"):
+        updated += "\n"
+    updated += "\n".join(missing) + "\n"
+    GITIGNORE_PATH.write_text(updated, encoding="utf-8")
 
 
 def ensure_template_updates() -> None:
@@ -213,34 +228,32 @@ def ensure_template_updates() -> None:
         return
     content = TEMPLATE_PATH.read_text(encoding="utf-8")
     updated = content.replace("Jodie's Artisan Hearth", "Jodie's Artisan Bakery")
-
     updated = re.sub(
         r'(<(?:html|body|main)[^>]*class="[^"]*)\boverflow-hidden\b',
         r"\1 overflow-x-clip",
         updated,
     )
 
-    guard_marker = "/* bakery-mobile-top-fix */"
-    fix_style = f"""
+    fix_style = """
     <style>
-      {guard_marker}
-      html {{
+      /* bakery-mobile-top-fix */
+      html {
         scroll-padding-top: 5.5rem;
-      }}
-      body {{
+      }
+      body {
         overflow-x: clip;
-      }}
-      header, nav {{
+      }
+      header, nav {
         max-width: 100vw;
-      }}
-      header.fixed, nav.fixed {{
+      }
+      header.fixed, nav.fixed {
         top: 0;
         left: 0;
         right: 0;
-      }}
-      body.has-fixed-nav {{
+      }
+      body.has-fixed-nav {
         padding-top: 4.5rem;
-      }}
+      }
     </style>"""
 
     style_block_pattern = re.compile(
@@ -259,8 +272,7 @@ def ensure_template_updates() -> None:
 def ensure_cname_file(cfg: dict) -> None:
     """Create or update CNAME for custom domains, or remove it if using default github.io."""
     cname_path = BASE_DIR / "CNAME"
-    display_url = (cfg.get("display_url") or "").strip()
-    host = display_url.split("/")[0].strip().lower()
+    host = (cfg.get("display_url") or "").strip().split("/")[0].strip().lower()
     if not host or host.endswith(".github.io"):
         if cname_path.exists():
             cname_path.unlink()
@@ -324,12 +336,7 @@ def sync_drive_photos(
 
     for attempt in range(1, retries + 2):
         try:
-            proc = subprocess.run(
-                cmd,
-                timeout=timeout_seconds,
-                capture_output=True,
-                text=True,
-            )
+            proc = subprocess.run(cmd, timeout=timeout_seconds, capture_output=True, text=True)
             _cleanup_partial_raw_files()
             if proc.returncode == 0:
                 return
@@ -357,10 +364,9 @@ def normalize_images() -> dict:
     for folder in (RAW_DIR, WEB_DIR, THUMB_DIR):
         folder.mkdir(parents=True, exist_ok=True)
 
-    valid_exts = {".jpg", ".jpeg", ".png", ".webp", ".heic"}
     raw_files = sorted(
         f for f in RAW_DIR.rglob("*")
-        if f.is_file() and f.suffix.lower() in valid_exts
+        if f.is_file() and f.suffix.lower() in VALID_IMAGE_EXTS
     )
 
     processed: list[str] = []
@@ -368,26 +374,22 @@ def normalize_images() -> dict:
     failed: list[tuple[str, str]] = []
 
     for raw_file in raw_files:
-        stem = raw_file.stem
-        web_out = WEB_DIR / f"{stem}.jpg"
-        thumb_out = THUMB_DIR / f"{stem}.jpg"
+        web_out = WEB_DIR / f"{raw_file.stem}.jpg"
+        thumb_out = THUMB_DIR / f"{raw_file.stem}.jpg"
 
-        if (
-            web_out.exists()
-            and thumb_out.exists()
-            and web_out.stat().st_mtime >= raw_file.stat().st_mtime
-        ):
+        if web_out.exists() and thumb_out.exists() and web_out.stat().st_mtime >= raw_file.stat().st_mtime:
             skipped.append(raw_file.name)
             continue
 
         try:
             with Image.open(raw_file) as img:
                 img = ImageOps.exif_transpose(img).convert("RGB")
-                web_img = ImageOps.fit(img, (800, 600), method=Image.Resampling.LANCZOS)
-                web_img.save(web_out, "JPEG", quality=88, optimize=True)
-
-                thumb_img = ImageOps.fit(img, (120, 120), method=Image.Resampling.LANCZOS)
-                thumb_img.save(thumb_out, "JPEG", quality=85, optimize=True)
+                ImageOps.fit(img, (800, 600), method=Image.Resampling.LANCZOS).save(
+                    web_out, "JPEG", quality=88, optimize=True
+                )
+                ImageOps.fit(img, (120, 120), method=Image.Resampling.LANCZOS).save(
+                    thumb_out, "JPEG", quality=85, optimize=True
+                )
             processed.append(raw_file.name)
         except Exception as exc:
             failed.append((raw_file.name, str(exc)))
@@ -405,16 +407,20 @@ def normalize_images() -> dict:
     return {"processed": processed, "skipped": skipped, "failed": failed}
 
 
-def is_banner_row(row: dict) -> bool:
+def _row_marker(row: dict) -> str:
     name = (row.get("Name") or "").strip().upper()
     row_type = (row.get("Type") or row.get("Category") or "").strip().upper()
-    return name == "BANNER" or name.startswith("BANNER:") or row_type == "BANNER"
+    return row_type if row_type in ("BANNER", "AWAY") else name
+
+
+def is_banner_row(row: dict) -> bool:
+    marker = _row_marker(row)
+    return marker == "BANNER" or marker.startswith("BANNER:")
 
 
 def is_away_row(row: dict) -> bool:
-    name = (row.get("Name") or "").strip().upper()
-    row_type = (row.get("Type") or row.get("Category") or "").strip().upper()
-    return name == "AWAY" or name.startswith("AWAY:") or row_type == "AWAY"
+    marker = _row_marker(row)
+    return marker == "AWAY" or marker.startswith("AWAY:")
 
 
 def resolve_banner_and_ordering_state(rows: list[dict], cfg: dict):
@@ -439,9 +445,7 @@ def resolve_banner_and_ordering_state(rows: list[dict], cfg: dict):
             "We are currently away in the campervan and not taking orders right now. Feel free to browse the menu!",
         )
     )
-
-    chosen_banner = active_away if active_away else active_banner
-    return chosen_banner, ordering_paused, pause_message
+    return active_away or active_banner, ordering_paused, pause_message
 
 
 def render_banner_html(banner_row: dict | None, asset_ver: str = "") -> str:
@@ -449,7 +453,8 @@ def render_banner_html(banner_row: dict | None, asset_ver: str = "") -> str:
         return ""
     is_away = is_away_row(banner_row)
     raw_title = (banner_row.get("Name") or "").strip()
-    if ":" in raw_title and raw_title.split(":", 1)[0].strip().upper() in ("BANNER", "AWAY"):
+    prefix = raw_title.split(":", 1)[0].strip().upper() if ":" in raw_title else ""
+    if prefix in ("BANNER", "AWAY"):
         raw_title = raw_title.split(":", 1)[1].strip()
     elif raw_title.upper() in ("BANNER", "AWAY"):
         raw_title = "We're Away in the Campervan" if is_away else "Fresh From the Oven"
@@ -460,30 +465,22 @@ def render_banner_html(banner_row: dict | None, asset_ver: str = "") -> str:
     photo_stem = Path((banner_row.get("Photo") or "").strip()).stem
     has_photo = bool(photo_stem and (WEB_DIR / f"{photo_stem}.jpg").exists())
     ver_q = f"?v={html.escape(asset_ver)}" if asset_ver else ""
+    body_html = f'<p class="text-sm sm:text-base text-amber-950/85 leading-relaxed mt-2">{body}</p>' if body else ""
 
     if is_away:
-        if has_photo:
-            photo_html = (
-                f'<div class="w-full sm:w-72 h-44 sm:h-48 rounded-2xl overflow-hidden '
-                'bg-earthCharcoal/5 border border-amber-300/80 shrink-0">'
-                f'<img src="images/web/{photo_stem}.jpg{ver_q}" alt="{title}" '
-                'class="w-full h-full object-cover">'
-                "</div>"
-            )
-        else:
-            photo_html = (
+        photo_html = (
+            f'<div class="w-full sm:w-72 h-44 sm:h-48 rounded-2xl overflow-hidden '
+            'bg-earthCharcoal/5 border border-amber-300/80 shrink-0">'
+            f'<img src="images/web/{photo_stem}.jpg{ver_q}" alt="{title}" class="w-full h-full object-cover">'
+            "</div>"
+            if has_photo
+            else (
                 '<div class="w-full sm:w-56 h-36 rounded-2xl bg-amber-100 border border-amber-300/80 '
                 'flex items-center justify-center text-amber-800 shrink-0">'
                 '<i class="fa-solid fa-van-shuttle text-5xl"></i>'
                 "</div>"
             )
-
-        body_html = (
-            f'<p class="text-sm sm:text-base text-amber-950/85 leading-relaxed mt-2">{body}</p>'
-            if body
-            else ""
         )
-
         return f"""    <!-- Dynamic Spreadsheet Banner (AWAY Feature Card) -->
     <div id="announcement-banner" class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-6">
         <div class="rounded-3xl bg-gradient-to-r from-amber-50 via-[#FDF3DC] to-amber-50 border-2 border-amber-300/90 shadow-md p-5 sm:p-6 flex flex-col md:flex-row items-center gap-6">
@@ -506,24 +503,17 @@ def render_banner_html(banner_row: dict | None, asset_ver: str = "") -> str:
         </div>
     </div>"""
 
-    if has_photo:
-        photo_html = (
-            f'<img src="images/web/{photo_stem}.jpg{ver_q}" alt="{title}" '
-            'class="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl object-cover border border-white/20 shrink-0">'
-        )
-    else:
-        photo_html = (
+    photo_html = (
+        f'<img src="images/web/{photo_stem}.jpg{ver_q}" alt="{title}" '
+        'class="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl object-cover border border-white/20 shrink-0">'
+        if has_photo
+        else (
             '<div class="w-14 h-14 rounded-2xl bg-terracotta text-white flex items-center justify-center shrink-0">'
             '<i class="fa-solid fa-wheat-awn text-2xl"></i>'
             "</div>"
         )
-
-    body_html = (
-        f'<p class="text-sm sm:text-base text-stoneBg/85 leading-snug mt-1">{body}</p>'
-        if body
-        else ""
     )
-
+    info_body_html = f'<p class="text-sm sm:text-base text-stoneBg/85 leading-snug mt-1">{body}</p>' if body else ""
     return f"""    <!-- Dynamic Spreadsheet Banner (Marketing / Info) -->
     <div id="announcement-banner" class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
         <div class="rounded-2xl bg-earthCharcoal text-stoneBg border border-softGold/40 shadow-md px-5 py-4 flex flex-col sm:flex-row items-center gap-4 sm:gap-5 text-center sm:text-left">
@@ -535,14 +525,10 @@ def render_banner_html(banner_row: dict | None, asset_ver: str = "") -> str:
                     </span>
                     <strong class="font-serif text-lg sm:text-xl font-bold text-stoneBg">{title}</strong>
                 </div>
-                {body_html}
+                {info_body_html}
             </div>
         </div>
     </div>"""
-
-
-def _escape_js_single(val: str) -> str:
-    return val.replace("\\", "\\\\").replace("'", "\\'")
 
 
 def render_card(row: dict, asset_ver: str = "", ordering_paused: bool = False) -> str:
@@ -552,13 +538,9 @@ def render_card(row: dict, asset_ver: str = "", ordering_paused: bool = False) -
     badge = html.escape((row.get("Badge") or "").strip())
     description = html.escape((row.get("Description") or "").strip())
     ingredients = html.escape(clean_recipe_ingredients(row.get("Ingredients") or ""))
-    sub_ingredients = html.escape(
-        _MULTI_SPACE_RE.sub(" ", (row.get("Sub_Ingredients") or "").strip())
-    )
+    sub_ingredients = html.escape(_collapse_ws(row.get("Sub_Ingredients")))
     macros = html.escape(format_macros(row.get("Macros", ""), include_partial_note=False))
-    macro_basis = html.escape(
-        format_macro_basis(raw_unit_note, name, row.get("Unit_Weight_g", ""))
-    )
+    macro_basis = html.escape(format_macro_basis(raw_unit_note, name, row.get("Unit_Weight_g", "")))
     allergens_text = html.escape(_format_allergens_line(row))
     icon = html.escape((row.get("Icon") or "fa-bread-slice").strip() or "fa-bread-slice")
     photo_stem = Path((row.get("Photo") or "").strip()).stem
@@ -591,21 +573,18 @@ def render_card(row: dict, asset_ver: str = "", ordering_paused: bool = False) -
         if macros
         else ""
     )
-
     ingredients_html = (
         f'<p class="text-xs text-earthCharcoal/65 leading-relaxed mb-2">'
         f'<span class="font-semibold text-earthCharcoal/80">Ingredients:</span> {ingredients}</p>'
         if ingredients
         else ""
     )
-
     allergens_html = (
         f'<p class="text-xs text-earthCharcoal/70 leading-relaxed mb-2">'
         f'<span class="font-semibold text-terracotta/90">{allergens_text}</span></p>'
         if allergens_text
         else ""
     )
-
     sub_ingredients_html = (
         f'<details class="group mb-4 rounded-xl border border-warmWheat/70 bg-stoneBg/70 px-3 py-2 text-xs text-earthCharcoal/75">'
         f'<summary class="cursor-pointer list-none flex items-center justify-between font-semibold text-earthCharcoal/85 hover:text-terracotta transition-colors">'
@@ -617,7 +596,6 @@ def render_card(row: dict, asset_ver: str = "", ordering_paused: bool = False) -
         if sub_ingredients
         else ""
     )
-
     tags_html = "\n                            ".join(
         f'<span class="bg-stoneBg text-earthCharcoal/80 text-xs px-2.5 py-1 rounded-md border border-warmWheat">{tag}</span>'
         for tag in tags
@@ -630,29 +608,24 @@ def render_card(row: dict, asset_ver: str = "", ordering_paused: bool = False) -
         button_html = (
             '<button disabled aria-disabled="true" '
             'class="w-full bg-warmWheat/60 text-earthCharcoal/50 text-sm font-medium py-3 rounded-xl cursor-not-allowed flex items-center justify-center space-x-2">'
-            '<i class="fa-solid fa-circle-xmark text-xs"></i>'
-            '<span>Sold Out</span>'
-            '</button>'
+            '<i class="fa-solid fa-circle-xmark text-xs"></i><span>Sold Out</span></button>'
         )
     elif ordering_paused:
         button_html = (
             '<button disabled aria-disabled="true" '
             'class="w-full bg-amber-100/80 text-amber-900/80 border border-amber-200 text-sm font-medium py-3 rounded-xl cursor-not-allowed flex items-center justify-center space-x-2">'
-            '<i class="fa-solid fa-van-shuttle text-xs"></i>'
-            '<span>Ordering Paused</span>'
-            '</button>'
+            '<i class="fa-solid fa-van-shuttle text-xs"></i><span>Ordering Paused</span></button>'
         )
     else:
         button_html = (
             f'<button onclick="addToBasket(\'{js_name}\', \'{js_price}\')" '
             'class="w-full bg-earthCharcoal hover:bg-terracotta text-stoneBg text-sm font-medium py-3 rounded-xl transition-colors flex items-center justify-center space-x-2">'
-            '<i class="fa-solid fa-basket-shopping text-xs"></i>'
-            '<span>Add to Order</span>'
-            '</button>'
+            '<i class="fa-solid fa-basket-shopping text-xs"></i><span>Add to Order</span></button>'
         )
 
+    card_state_cls = "opacity-75" if is_sold_out else "hover:shadow-md"
     return f"""                <!-- {name} -->
-                <div class="bg-cardBg/60 rounded-3xl p-6 border border-warmWheat shadow-sm flex flex-col justify-between {'opacity-75' if is_sold_out else 'hover:shadow-md'} transition-all">
+                <div class="bg-cardBg/60 rounded-3xl p-6 border border-warmWheat shadow-sm flex flex-col justify-between {card_state_cls} transition-all">
                     <div>
                         <div class="relative h-48 rounded-2xl bg-warmWheat/40 overflow-hidden mb-6 flex items-center justify-center border border-warmWheat/60">
                             {media_html}
@@ -679,9 +652,26 @@ def render_card(row: dict, asset_ver: str = "", ordering_paused: bool = False) -
                 </div>"""
 
 
-def _pdf_safe_text(text: str) -> str:
-    """Keep text crisp for Helvetica/ReportLab and avoid awkward glyph substitutions."""
-    return (text or "").replace("≈", "~").replace("–", "-").replace("—", "-")
+def _extract_pdf_row_fields(row: dict) -> dict[str, str]:
+    name = _pdf_safe_text(_collapse_ws(row.get("Name")))
+    raw_unit_note = _pdf_safe_text((row.get("Unit_Note") or "").strip())
+    price_str = _pdf_safe_text(format_price_unit(row.get("Price", ""), raw_unit_note))
+    ingredients = _pdf_safe_text(
+        clean_recipe_ingredients(row.get("Ingredients") or "") or (row.get("Tags") or "").strip()
+    )
+    sub_ingredients = _pdf_safe_text(_collapse_ws(row.get("Sub_Ingredients")))
+    macros_body = _pdf_safe_text(format_macros(row.get("Macros", ""), include_partial_note=False))
+    basis_label = _pdf_safe_text(format_macro_basis(raw_unit_note, name, row.get("Unit_Weight_g", "")))
+    photo_stem = Path((row.get("Photo") or "").strip()).stem
+    return {
+        "name": name,
+        "price_str": price_str,
+        "ingredients": ingredients,
+        "sub_ingredients": sub_ingredients,
+        "macros": f"{basis_label}: {macros_body}" if macros_body else "",
+        "allergens": _pdf_safe_text(_format_allergens_line(row)),
+        "photo_stem": photo_stem,
+    }
 
 
 def _measure_column_height(
@@ -692,50 +682,29 @@ def _measure_column_height(
     item_gap: float,
     c: canvas.Canvas,
 ) -> float:
-    title_size = 8.4
-    ing_size = 6.9
-    macro_size = 6.6
-    allergen_size = 6.6
-
+    title_size, ing_size, macro_size, allergen_size = 8.4, 6.9, 6.6, 6.6
     qty_label = "Qty: ___"
     c.setFont("Helvetica", 7.4)
     qty_w = c.stringWidth(qty_label, "Helvetica", 7.4) + 2.5 * mm
 
     total_h = 0.0
     for row in col_rows:
-        name = _pdf_safe_text(_MULTI_SPACE_RE.sub(" ", (row.get("Name") or "").strip()))
-        raw_unit_note = _pdf_safe_text((row.get("Unit_Note") or "").strip())
-        price_str = _pdf_safe_text(format_price_unit(row.get("Price", ""), raw_unit_note))
-        ingredients = _pdf_safe_text(
-            clean_recipe_ingredients(row.get("Ingredients") or "")
-            or (row.get("Tags") or "").strip()
-        )
-        sub_ingredients = _pdf_safe_text(
-            _MULTI_SPACE_RE.sub(" ", (row.get("Sub_Ingredients") or "").strip())
-        )
-        macros_body = _pdf_safe_text(format_macros(row.get("Macros", ""), include_partial_note=False))
-        basis_label = _pdf_safe_text(
-            format_macro_basis(raw_unit_note, name, row.get("Unit_Weight_g", ""))
-        )
-        macros = f"{basis_label}: {macros_body}" if macros_body else ""
-        allergens = _pdf_safe_text(_format_allergens_line(row))
-
-        photo_stem = Path((row.get("Photo") or "").strip()).stem
-        thumb_path = THUMB_DIR / f"{photo_stem}.jpg"
+        f = _extract_pdf_row_fields(row)
+        thumb_path = THUMB_DIR / f"{f['photo_stem']}.jpg"
         box_size = 3.2 * mm
-        text_x_offset = box_size + 1.8 * mm + (6.8 * mm if (photo_stem and thumb_path.exists()) else 0.0)
-
+        has_thumb = bool(f["photo_stem"] and thumb_path.exists())
+        text_x_offset = box_size + 1.8 * mm + (6.8 * mm if has_thumb else 0.0)
         title_max_w = max(20 * mm, col_w - text_x_offset - qty_w)
         max_text_w = max(20 * mm, col_w - text_x_offset - 1.0 * mm)
 
-        title_text = f"{name} ({price_str})" if price_str else name
+        title_text = f"{f['name']} ({f['price_str']})" if f["price_str"] else f["name"]
         title_lines = simpleSplit(title_text, "Helvetica-Bold", title_size, title_max_w) or [title_text]
-        ing_lines = simpleSplit(f"Ingredients: {ingredients}", "Helvetica", ing_size, max_text_w) if ingredients else []
-        sub_lines = simpleSplit(f"Breakdown: {sub_ingredients}", "Helvetica", sub_size, max_text_w) if sub_ingredients else []
-        macro_lines = simpleSplit(macros, "Helvetica-Oblique", macro_size, max_text_w) if macros else []
-        allergen_lines = simpleSplit(allergens, "Helvetica-Bold", allergen_size, max_text_w) if allergens else []
+        ing_lines = simpleSplit(f"Ingredients: {f['ingredients']}", "Helvetica", ing_size, max_text_w) if f["ingredients"] else []
+        sub_lines = simpleSplit(f"Breakdown: {f['sub_ingredients']}", "Helvetica", sub_size, max_text_w) if f["sub_ingredients"] else []
+        macro_lines = simpleSplit(f["macros"], "Helvetica-Oblique", macro_size, max_text_w) if f["macros"] else []
+        allergen_lines = simpleSplit(f["allergens"], "Helvetica-Bold", allergen_size, max_text_w) if f["allergens"] else []
 
-        block_h = (
+        total_h += (
             3.2 * mm
             + max(0, len(title_lines) - 1) * 2.9 * mm
             + len(ing_lines) * 2.55 * mm
@@ -744,22 +713,14 @@ def _measure_column_height(
             + len(allergen_lines) * 2.45 * mm
             + item_gap
         )
-        total_h += block_h
     return total_h
 
 
-def draw_packing_sheet(
-    c: canvas.Canvas,
-    page_w: float,
-    page_h: float,
-    rows: list[dict],
-    cfg: dict,
-) -> None:
+def draw_packing_sheet(c: canvas.Canvas, page_w: float, page_h: float, rows: list[dict], cfg: dict) -> None:
     """Draw a single A4 packing & order checklist containing ALL products cleanly."""
     pad = 6.0 * mm
     qr_file = ensure_qr_code(cfg["site_url"])
 
-    # Header bar
     bar_h = 9.5 * mm
     c.setFillColor(colors.HexColor("#222222"))
     c.rect(pad, page_h - pad - bar_h, page_w - 2 * pad, bar_h, stroke=0, fill=1)
@@ -774,9 +735,7 @@ def draw_packing_sheet(
     c.drawCentredString(emblem_cx, emblem_cy - 1.1 * mm, "J")
 
     c.setFont("Helvetica-Bold", 11.5)
-    c.setFillColor(colors.white)
     c.drawString(emblem_cx + emblem_r + 2.5 * mm, page_h - pad - 6.3 * mm, "Jodie's Artisan Bakery")
-
     c.setFont("Helvetica", 7.6)
     c.drawRightString(
         page_w - pad - 3.0 * mm,
@@ -787,32 +746,23 @@ def draw_packing_sheet(
     intro_y = page_h - pad - bar_h - 4.0 * mm
     c.setFont("Helvetica-Oblique", 7.4)
     c.setFillColor(colors.HexColor("#222222"))
-    c.drawString(
-        pad,
-        intro_y,
-        "Small-batch whole-food bakes crafted Mon-Wed for Tue-Thu pickup. Store cool & airtight; freeze-friendly.",
-    )
+    c.drawString(pad, intro_y, "Small-batch whole-food bakes crafted Mon-Wed for Tue-Thu pickup. Store cool & airtight; freeze-friendly.")
 
     divider_y = intro_y - 2.4 * mm
     c.setStrokeColor(colors.HexColor("#888888"))
     c.setLineWidth(0.7)
     c.line(pad, divider_y, page_w - pad, divider_y)
 
-    # Footer / QR reserve
     qr_size = 19.0 * mm
-    footer_reserved_h = qr_size + 3.5 * mm
     list_top_y = divider_y - 4.6 * mm
-    avail_h = list_top_y - (pad + footer_reserved_h)
+    avail_h = list_top_y - (pad + qr_size + 3.5 * mm)
 
     col_gap = 6.5 * mm
-    usable_w = page_w - 2 * pad
-    col_w = (usable_w - col_gap) / 2.0
+    col_w = (page_w - 2 * pad - col_gap) / 2.0
     col_xs = [pad, pad + col_w + col_gap]
-
     mid_idx = (len(rows) + 1) // 2
     columns = [rows[:mid_idx], rows[mid_idx:]]
 
-    # Step down Breakdown: font/leading first so ALL products fit on one A4 sheet
     profiles = [
         (6.2, 2.25 * mm, 2.2 * mm),
         (5.7, 2.05 * mm, 1.9 * mm),
@@ -821,18 +771,11 @@ def draw_packing_sheet(
     ]
     chosen_sub_size, chosen_sub_lead, chosen_item_gap = profiles[-1]
     for sub_size, sub_lead, item_gap in profiles:
-        max_col_h = max(
-            _measure_column_height(col_rows, col_w, sub_size, sub_lead, item_gap, c)
-            for col_rows in columns
-        )
-        if max_col_h <= avail_h:
+        if max(_measure_column_height(col_rows, col_w, sub_size, sub_lead, item_gap, c) for col_rows in columns) <= avail_h:
             chosen_sub_size, chosen_sub_lead, chosen_item_gap = sub_size, sub_lead, item_gap
             break
 
-    title_size = 8.4
-    ing_size = 6.9
-    macro_size = 6.6
-    allergen_size = 6.6
+    title_size, ing_size, macro_size, allergen_size = 8.4, 6.9, 6.6, 6.6
     qty_label = "Qty: ___"
     c.setFont("Helvetica", 7.4)
     qty_w = c.stringWidth(qty_label, "Helvetica", 7.4) + 2.5 * mm
@@ -842,62 +785,37 @@ def draw_packing_sheet(
         curr_y = list_top_y
 
         for row in col_rows:
-            name = _pdf_safe_text(_MULTI_SPACE_RE.sub(" ", (row.get("Name") or "").strip()))
-            raw_unit_note = _pdf_safe_text((row.get("Unit_Note") or "").strip())
-            price_str = _pdf_safe_text(format_price_unit(row.get("Price", ""), raw_unit_note))
-            ingredients = _pdf_safe_text(
-                clean_recipe_ingredients(row.get("Ingredients") or "")
-                or (row.get("Tags") or "").strip()
-            )
-            sub_ingredients = _pdf_safe_text(
-                _MULTI_SPACE_RE.sub(" ", (row.get("Sub_Ingredients") or "").strip())
-            )
-            macros_body = _pdf_safe_text(format_macros(row.get("Macros", ""), include_partial_note=False))
-            basis_label = _pdf_safe_text(
-                format_macro_basis(raw_unit_note, name, row.get("Unit_Weight_g", ""))
-            )
-            macros = f"{basis_label}: {macros_body}" if macros_body else ""
-            allergens = _pdf_safe_text(_format_allergens_line(row))
-
-            photo_stem = Path((row.get("Photo") or "").strip()).stem
-            thumb_path = THUMB_DIR / f"{photo_stem}.jpg"
+            f = _extract_pdf_row_fields(row)
+            thumb_path = THUMB_DIR / f"{f['photo_stem']}.jpg"
             box_size = 3.2 * mm
-            text_x_offset = box_size + 1.8 * mm + (6.8 * mm if (photo_stem and thumb_path.exists()) else 0.0)
+            has_thumb = bool(f["photo_stem"] and thumb_path.exists())
+            text_x_offset = box_size + 1.8 * mm + (6.8 * mm if has_thumb else 0.0)
             draw_x = col_x + text_x_offset
 
             title_max_w = max(20 * mm, col_w - text_x_offset - qty_w)
             max_text_w = max(20 * mm, col_w - text_x_offset - 1.0 * mm)
 
-            title_text = f"{name} ({price_str})" if price_str else name
+            title_text = f"{f['name']} ({f['price_str']})" if f["price_str"] else f["name"]
             title_lines = simpleSplit(title_text, "Helvetica-Bold", title_size, title_max_w) or [title_text]
-            ing_lines = simpleSplit(f"Ingredients: {ingredients}", "Helvetica", ing_size, max_text_w) if ingredients else []
-            sub_lines = simpleSplit(f"Breakdown: {sub_ingredients}", "Helvetica", chosen_sub_size, max_text_w) if sub_ingredients else []
-            macro_lines = simpleSplit(macros, "Helvetica-Oblique", macro_size, max_text_w) if macros else []
-            allergen_lines = simpleSplit(allergens, "Helvetica-Bold", allergen_size, max_text_w) if allergens else []
+            ing_lines = simpleSplit(f"Ingredients: {f['ingredients']}", "Helvetica", ing_size, max_text_w) if f["ingredients"] else []
+            sub_lines = simpleSplit(f"Breakdown: {f['sub_ingredients']}", "Helvetica", chosen_sub_size, max_text_w) if f["sub_ingredients"] else []
+            macro_lines = simpleSplit(f["macros"], "Helvetica-Oblique", macro_size, max_text_w) if f["macros"] else []
+            allergen_lines = simpleSplit(f["allergens"], "Helvetica-Bold", allergen_size, max_text_w) if f["allergens"] else []
 
-            # Checkbox
             c.setStrokeColor(colors.black)
             c.setLineWidth(0.9)
             c.rect(col_x, curr_y - 0.5 * mm, box_size, box_size, stroke=1, fill=0)
 
-            if photo_stem and thumb_path.exists():
-                gs_thumb = THUMB_DIR / f"{photo_stem}_gs.jpg"
+            if has_thumb:
+                gs_thumb = THUMB_DIR / f"{f['photo_stem']}_gs.jpg"
                 if not gs_thumb.exists() or gs_thumb.stat().st_mtime < thumb_path.stat().st_mtime:
                     with Image.open(thumb_path) as im:
                         im.convert("L").save(gs_thumb, "JPEG", quality=85)
-                c.drawImage(
-                    str(gs_thumb),
-                    col_x + box_size + 1.4 * mm,
-                    curr_y - 2.3 * mm,
-                    width=5.2 * mm,
-                    height=5.2 * mm,
-                )
+                c.drawImage(str(gs_thumb), col_x + box_size + 1.4 * mm, curr_y - 2.3 * mm, width=5.2 * mm, height=5.2 * mm)
 
-            # Title + Qty
             c.setFont("Helvetica-Bold", title_size)
             c.setFillColor(colors.black)
             c.drawString(draw_x, curr_y, title_lines[0])
-
             c.setFont("Helvetica", 7.4)
             c.drawRightString(col_x + col_w, curr_y, qty_label)
 
@@ -907,28 +825,24 @@ def draw_packing_sheet(
                 c.drawString(draw_x, line_y, extra_title)
                 line_y -= 2.8 * mm
 
-            # Top-level ingredients
             c.setFont("Helvetica", ing_size)
             c.setFillColor(colors.HexColor("#222222"))
             for line in ing_lines:
                 c.drawString(draw_x, line_y, line)
                 line_y -= 2.55 * mm
 
-            # Compact deduplicated sub-ingredient breakdown
             c.setFont("Helvetica", chosen_sub_size)
             c.setFillColor(colors.HexColor("#555555"))
             for line in sub_lines:
                 c.drawString(draw_x, line_y, line)
                 line_y -= chosen_sub_lead
 
-            # Macros (incl. Fibre & Salt)
             c.setFont("Helvetica-Oblique", macro_size)
             c.setFillColor(colors.HexColor("#2C2A29"))
             for mline in macro_lines:
                 c.drawString(draw_x, line_y, mline)
                 line_y -= 2.45 * mm
 
-            # Allergens
             c.setFont("Helvetica-Bold", allergen_size)
             c.setFillColor(colors.HexColor("#111111"))
             for aline in allergen_lines:
@@ -937,7 +851,6 @@ def draw_packing_sheet(
 
             curr_y = line_y - chosen_item_gap
 
-    # Footer QR & notes
     qr_x = page_w - pad - qr_size
     qr_y = pad
     c.drawImage(str(qr_file), qr_x, qr_y, width=qr_size, height=qr_size)
@@ -991,10 +904,9 @@ def _sha256_file(path: Path) -> str:
 def _photos_fingerprint() -> str:
     if not RAW_DIR.exists():
         return ""
-    valid_exts = {".jpg", ".jpeg", ".png", ".webp", ".heic"}
     entries = []
     for f in sorted(RAW_DIR.rglob("*")):
-        if f.is_file() and f.suffix.lower() in valid_exts:
+        if f.is_file() and f.suffix.lower() in VALID_IMAGE_EXTS:
             stat = f.stat()
             entries.append(f"{f.relative_to(RAW_DIR)}:{stat.st_size}:{int(stat.st_mtime)}")
     return hashlib.sha256("\n".join(entries).encode("utf-8")).hexdigest()
@@ -1097,20 +1009,21 @@ def main() -> None:
 
     print("[STEP 2/4] Loading enriched menu data...")
     raw_csv, menu_source = _load_menu_source(cfg, offline_preview=offline_preview)
-    reader = csv.DictReader(io.StringIO(raw_csv))
-    rows = [row for row in reader if (row.get("Name") or "").strip()]
+    rows = [r for r in csv.DictReader(io.StringIO(raw_csv)) if (r.get("Name") or "").strip()]
     if not rows:
         raise ValueError("No menu rows found in CSV; aborting to protect index.html")
+
     allergens_map = _load_allergens_map()
     for row in rows:
-        key = (row.get("Name") or "").strip().lower()
-        if key in allergens_map:
-            if not (row.get("Allergen_Codes") or "").strip():
-                row["Allergen_Codes"] = allergens_map[key]["codes"]
-            if not (row.get("Allergen_Labels") or "").strip():
-                row["Allergen_Labels"] = allergens_map[key]["labels"]
-            if allergens_map[key].get("unit_weight_g") and not (row.get("Unit_Weight_g") or "").strip():
-                row["Unit_Weight_g"] = allergens_map[key]["unit_weight_g"]
+        info = allergens_map.get((row.get("Name") or "").strip().lower())
+        if not info:
+            continue
+        if not (row.get("Allergen_Codes") or "").strip():
+            row["Allergen_Codes"] = info["codes"]
+        if not (row.get("Allergen_Labels") or "").strip():
+            row["Allergen_Labels"] = info["labels"]
+        if info.get("unit_weight_g") and not (row.get("Unit_Weight_g") or "").strip():
+            row["Unit_Weight_g"] = info["unit_weight_g"]
     print(f"  [SHEET] Loaded {len(rows)} row(s) from {menu_source.relative_to(BASE_DIR)}.")
 
     current_fp = {
@@ -1124,7 +1037,6 @@ def main() -> None:
         "index_exists": INDEX_PATH.exists(),
         "pdf_exists": PDF_PATH.exists(),
     }
-
     prev_fp = _load_sync_state()
 
     print("[STEP 3/4] Detecting changes...")
@@ -1132,36 +1044,28 @@ def main() -> None:
     if not prev_fp:
         changes.append("initial-state")
     else:
-        if prev_fp.get("template_sha256") != current_fp["template_sha256"]:
-            changes.append("template.html changed")
-        else:
-            print("  [TEMPLATE] No change in template.html (ignoring).")
+        checks = [
+            ("template_sha256", "template.html changed", "[TEMPLATE] No change in template.html (ignoring)."),
+            ("allergens_sha256", "allergens summary changed", None),
+            ("photos_fp", "raw photos changed", "[PHOTOS] No change in images/raw manifest."),
+            ("config_sha256", "config.ini changed", None),
+            ("script_sha256", "sync_menu.py changed", None),
+        ]
+        for key, label, quiet_msg in checks:
+            if prev_fp.get(key) != current_fp[key]:
+                changes.append(label)
+            elif quiet_msg:
+                print(f"  {quiet_msg}")
 
-        if (
-            prev_fp.get("menu_csv_sha256") != current_fp["menu_csv_sha256"]
-            or prev_fp.get("menu_source") != current_fp["menu_source"]
-        ):
+        if prev_fp.get("menu_csv_sha256") != current_fp["menu_csv_sha256"] or prev_fp.get("menu_source") != current_fp["menu_source"]:
             changes.append("enriched menu CSV changed")
         else:
             print("  [SHEET] No change in enriched menu CSV.")
 
-        if prev_fp.get("allergens_sha256") != current_fp["allergens_sha256"]:
-            changes.append("allergens summary changed")
-
-        if prev_fp.get("photos_fp") != current_fp["photos_fp"]:
-            changes.append("raw photos changed")
-        else:
-            print("  [PHOTOS] No change in images/raw manifest.")
-
-        if prev_fp.get("config_sha256") != current_fp["config_sha256"]:
-            changes.append("config.ini changed")
-        if prev_fp.get("script_sha256") != current_fp["script_sha256"]:
-            changes.append("sync_menu.py changed")
         if not current_fp["index_exists"] or not current_fp["pdf_exists"]:
             changes.append("missing output artifact")
 
-    unchanged = (not force_sync and not offline_preview and prev_fp and not changes)
-    if unchanged:
+    if not force_sync and not offline_preview and prev_fp and not changes:
         print("[RESULT] Nothing changed — sleeping/skipping build & push.")
         return
 
@@ -1176,19 +1080,14 @@ def main() -> None:
     active_banner, ordering_paused, pause_message = resolve_banner_and_ordering_state(rows, cfg)
     available_rows = [
         r for r in rows
-        if not is_banner_row(r)
-        and not is_away_row(r)
-        and str(r.get("Available", "")).strip().upper() == "TRUE"
+        if not is_banner_row(r) and not is_away_row(r) and str(r.get("Available", "")).strip().upper() == "TRUE"
     ]
 
     asset_ver = datetime.now(timezone.utc).strftime("%Y%m%d%H%M")
-
     banner_html = render_banner_html(active_banner, asset_ver)
-    cards_html = "\n\n".join(
-        render_card(r, asset_ver, ordering_paused=ordering_paused) for r in available_rows
-    )
-    template = TEMPLATE_PATH.read_text(encoding="utf-8")
+    cards_html = "\n\n".join(render_card(r, asset_ver, ordering_paused=ordering_paused) for r in available_rows)
 
+    template = TEMPLATE_PATH.read_text(encoding="utf-8")
     if PLACEHOLDER not in template:
         raise ValueError(f"Placeholder {PLACEHOLDER} not found in template.html")
 
