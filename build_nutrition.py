@@ -81,6 +81,7 @@ ALLERGEN_ALIASES = {
     "barley": "gluten_barley",
     "oat": "gluten_oats",
     "oats": "gluten_oats",
+    "gulten_oats": "gluten_oats",
     "egg": "eggs",
     "soya": "soybeans",
     "soy": "soybeans",
@@ -134,6 +135,15 @@ def clean_display_ingredient(val: Any) -> str:
     """Keep top-level ingredient name only; strip any nested bracketed notes."""
     cleaned = _NESTED_BRACKETS_RE.sub("", str(val or ""))
     return _MULTI_SPACE_RE.sub(" ", cleaned).strip(" ,;")
+
+
+def format_sub_ingredient(text: str) -> str:
+    """Normalise sub-ingredient casing cleanly for UK-style ingredient lists."""
+    cleaned = _MULTI_SPACE_RE.sub(" ", str(text or "")).strip(" ,;")
+    if not cleaned:
+        return ""
+    lowered = cleaned.lower()
+    return lowered[0].upper() + lowered[1:]
 
 
 def to_float(val: Any) -> float | None:
@@ -409,9 +419,9 @@ def main() -> None:
                 partial_ingredients.add(ing_ref)
                 continue
 
-            # Deduplicated sub-ingredients from Raw_Ingredients Column M
+            # Deduplicated, casing-normalised sub-ingredients from Raw_Ingredients Column M
             for part in re.split(r"[,;]", info.get("sub_ingredients") or ""):
-                clean_part = _MULTI_SPACE_RE.sub(" ", part).strip(" ,;")
+                clean_part = format_sub_ingredient(part)
                 skey = norm(clean_part)
                 if skey and skey not in seen_sub:
                     seen_sub.add(skey)
