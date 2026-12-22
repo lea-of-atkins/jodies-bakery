@@ -6,6 +6,7 @@ DATA_DIR="$BASE_DIR/data"
 VENV_PY="$BASE_DIR/venv/bin/python"
 XLSX_REMOTE="gdrive:Jodie's Bakery/Jodies_Artisan_Bakery_Costing_Model.xlsx"
 XLSX_LOCAL="$DATA_DIR/Jodies_Artisan_Bakery_Costing_Model.xlsx"
+MENU_CSV_LOCAL="$BASE_DIR/menu_cache.csv"
 HASH_FILE="$DATA_DIR/.sync_inputs.sha256"
 LOG_FILE="$BASE_DIR/sync.log"
 
@@ -37,12 +38,19 @@ else
 fi
 
 compute_fingerprint() {
-  sha256sum \
-    "$XLSX_LOCAL" \
-    "$BASE_DIR/template.html" \
-    "$BASE_DIR/sync_menu.py" \
-    "$BASE_DIR/build_nutrition.py" \
-    "$BASE_DIR/config.ini" 2>/dev/null | sha256sum | awk '{print $1}'
+  {
+    sha256sum "$XLSX_LOCAL" 2>/dev/null || true
+    for f in \
+      "$BASE_DIR/template.html" \
+      "$BASE_DIR/sync_menu.py" \
+      "$BASE_DIR/build_nutrition.py" \
+      "$BASE_DIR/config.ini" \
+      "$MENU_CSV_LOCAL"; do
+      if [[ -f "$f" ]]; then
+        sha256sum "$f"
+      fi
+    done
+  } | sha256sum | awk '{print $1}'
 }
 
 current_hash="$(compute_fingerprint)"
@@ -68,7 +76,9 @@ if [[ ! -x "$PY_BIN" ]]; then
 fi
 
 if [[ -f "$BASE_DIR/build_nutrition.py" ]]; then
-  "$PY_BIN" "$BASE_DIR/build_nutrition.py"
+  "$PY_BIN" "$BASE_DIR/build_nutrition.py" \
+    --xlsx "$XLSX_LOCAL" \
+    --menu-csv "$MENU_CSV_LOCAL"
 fi
 
 "$PY_BIN" "$BASE_DIR/sync_menu.py" --force "${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"}"
