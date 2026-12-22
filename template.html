@@ -301,7 +301,7 @@
                 <div class="bg-warmWheat/30 rounded-3xl p-6 border-2 border-dashed border-warmWheat flex flex-col justify-between">
                     <div>
                         <div class="w-12 h-12 rounded-xl bg-terracotta/10 text-terracotta flex items-center justify-center text-xl mb-6">
-                            <i class="fa-solid fa-sparkles"></i>
+                            <i class="fa-solid fa-wand-magic-sparkles"></i>
                         </div>
                         <h3 class="font-serif text-xl font-bold text-earthCharcoal mb-3">Custom Bake or Partner Enquiry?</h3>
                         <p class="text-earthCharcoal/75 text-sm leading-relaxed mb-4">
@@ -313,22 +313,24 @@
                     </a>
                 </div>
 
-            </div>
-
-            <!-- Shared Home Kitchen Allergen Notice (single instance below menu grid) -->
-            <div id="allergen-notice" class="max-w-4xl mx-auto mt-12 rounded-2xl bg-cardBg/80 border border-warmWheat px-5 py-4 text-left" style="scroll-margin-top: 6rem;">
-                <div class="flex items-start gap-3">
-                    <i class="fa-solid fa-circle-info text-terracotta mt-0.5 shrink-0"></i>
-                    <div class="text-xs sm:text-sm text-earthCharcoal/85 leading-relaxed space-y-1.5">
-                        <p>
-                            <strong class="text-earthCharcoal">Allergens and shared home kitchen:</strong>
-                            Our bakes are made in a domestic kitchen that handles cereals containing gluten (wheat, oats, barley), milk, eggs, soybeans, tree nuts (including walnuts and pecans), pulses and dried fruit (which may contain sulphites). Because everything shares surfaces, utensils and ovens, we cannot guarantee any item is free from allergens or cross-contact.
-                        </p>
-                        <p class="text-earthCharcoal/75">
-                            Please check each item's ingredients and ask Jodie before ordering if you have an allergy or intolerance.
-                        </p>
+                <!-- Shared Home Kitchen Allergen Notice (fills bottom row cleanly on desktop) -->
+                <div id="allergen-notice" class="md:col-span-2 lg:col-span-2 rounded-3xl bg-cardBg/80 border border-warmWheat p-6 sm:p-8 flex flex-col justify-center text-left" style="scroll-margin-top: 6rem;">
+                    <div class="flex items-start gap-3">
+                        <i class="fa-solid fa-circle-info text-terracotta text-lg mt-0.5 shrink-0"></i>
+                        <div class="text-xs sm:text-sm text-earthCharcoal/85 leading-relaxed space-y-2">
+                            <p>
+                                <strong class="text-earthCharcoal font-serif text-base">Allergens and shared home kitchen</strong>
+                            </p>
+                            <p>
+                                Our bakes are made in a domestic kitchen that handles cereals containing gluten (wheat, oats, barley), milk, eggs, soybeans, tree nuts (including walnuts and pecans), pulses and dried fruit (which may contain sulphites). Because everything shares surfaces, utensils and ovens, we cannot guarantee any item is free from allergens or cross-contact.
+                            </p>
+                            <p class="text-earthCharcoal/75">
+                                Please check each item's ingredients and ask Jodie before ordering if you have an allergy or intolerance.
+                            </p>
+                        </div>
                     </div>
                 </div>
+
             </div>
         </div>
     </section>
