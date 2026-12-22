@@ -12,6 +12,17 @@
     <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
     <meta http-equiv="Pragma" content="no-cache">
     <meta http-equiv="Expires" content="0">
+
+    <!-- Open Graph / WhatsApp / Social Preview -->
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="Jodie's Artisan Bakery | Dudley Micro-Bakery">
+    <meta property="og:description" content="Slow-fermented sourdough, honey-baked granola, flapjacks, brownies, scones and rock cakes. Baked Mon–Wed for Tue–Thu local collection in Dudley.">
+    <meta property="og:url" content="{{SITE_URL}}">
+    <meta property="og:image" content="{{SITE_URL}}images/web/Seededbread.jpg">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="Jodie's Artisan Bakery | Dudley Micro-Bakery">
+    <meta name="twitter:description" content="Small-batch whole-food bakes crafted Mon–Wed for Tue–Thu local collection in Dudley.">
+
     <script type="application/ld+json">
     {
       "@context": "https://schema.org",
@@ -104,7 +115,7 @@
 <body class="antialiased selection:bg-terracotta selection:text-white">
 
     <!-- Notification Toast (for copy actions or notices) -->
-    <div id="toast" class="fixed bottom-5 right-5 z-50 transform translate-y-20 opacity-0 transition-all duration-300 bg-earthCharcoal text-stoneBg px-5 py-3 rounded-xl shadow-2xl flex items-center space-x-3 text-sm">
+    <div id="toast" role="status" aria-live="polite" class="fixed bottom-5 right-5 z-50 transform translate-y-20 opacity-0 transition-all duration-300 bg-earthCharcoal text-stoneBg px-5 py-3 rounded-xl shadow-2xl flex items-center space-x-3 text-sm">
         <i class="fa-solid fa-circle-check text-sageGreen"></i>
         <span id="toast-message">Copied to clipboard!</span>
     </div>
@@ -112,7 +123,7 @@
     <!-- Navigation Header -->
     <header class="sticky top-0 z-40 backdrop-blur-md bg-stoneBg/95 border-b border-warmWheat/40">
         <div class="max-w-6xl mx-auto px-3 sm:px-6 lg:px-8 min-h-16 sm:h-20 py-2 sm:py-0 flex items-center justify-between gap-2">
-            <a href="#" class="flex items-center space-x-2 min-w-0 shrink">
+            <a href="#" class="flex items-center space-x-2 min-w-0 shrink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-terracotta rounded-lg">
                 <div class="w-8 h-8 sm:w-10 sm:h-10 rounded-full bg-terracotta text-white flex items-center justify-center font-serif text-base sm:text-xl font-bold shadow-md shrink-0">
                     J
                 </div>
@@ -130,9 +141,9 @@
             </nav>
 
             <div class="flex items-center gap-2 shrink-0">
-                <button id="header-basket-btn" onclick="toggleBasketModal(true)" class="bg-cardBg hover:bg-warmWheat text-earthCharcoal border border-warmWheat px-3.5 py-2 sm:px-5 sm:py-2.5 rounded-full text-xs sm:text-sm font-semibold shadow-sm transition-all flex items-center space-x-2 whitespace-nowrap" aria-label="View order basket">
+                <button id="header-basket-btn" onclick="toggleBasketModal(true)" class="bg-cardBg hover:bg-warmWheat text-earthCharcoal border border-warmWheat px-3 py-2 sm:px-5 sm:py-2.5 rounded-full text-xs sm:text-sm font-semibold shadow-sm transition-all flex items-center space-x-1.5 sm:space-x-2 whitespace-nowrap max-w-[11rem] sm:max-w-none truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-terracotta" aria-label="View order basket">
                     <i id="header-basket-icon" class="fa-solid fa-basket-shopping text-terracotta text-sm shrink-0"></i>
-                    <span>Order Basket (<span id="header-basket-count">0</span>)</span>
+                    <span class="truncate">Basket (<span id="header-basket-count">0</span>)</span>
                 </button>
             </div>
         </div>
@@ -141,7 +152,7 @@
     <!-- ANNOUNCEMENT_BANNER -->
 
     <!-- Hero Section -->
-    <section class="relative pt-12 pb-20 md:pt-20 md:pb-28 overflow-hidden bg-gradient-to-b from-cardBg/60 to-stoneBg">
+    <section class="relative pt-12 pb-20 md:pt-20 md:pb-28 overflow-x-clip bg-gradient-to-b from-cardBg/60 to-stoneBg">
         <div class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 text-center relative z-10">
             <div class="inline-flex items-center space-x-2 bg-sageGreen/10 text-sageGreen px-4 py-1.5 rounded-full text-xs font-semibold uppercase tracking-wider mb-6 border border-sageGreen/20">
                 <i class="fa-solid fa-wheat-awn"></i>
@@ -157,11 +168,11 @@
             </p>
 
             <div class="flex flex-col sm:flex-row items-center justify-center gap-4">
-                <a href="#menu" class="w-full sm:w-auto bg-earthCharcoal hover:bg-earthCharcoal/90 text-stoneBg px-8 py-4 rounded-full font-medium text-base shadow-lg hover:shadow-xl transition-all flex items-center justify-center space-x-3">
+                <a href="#menu" class="w-full sm:w-auto bg-earthCharcoal hover:bg-earthCharcoal/90 text-stoneBg px-8 py-4 rounded-full font-medium text-base shadow-lg hover:shadow-xl transition-all flex items-center justify-center space-x-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-terracotta">
                     <i class="fa-solid fa-basket-shopping text-softGold"></i>
                     <span>Explore Current Menu</span>
                 </a>
-                <a href="#contact-line" class="w-full sm:w-auto bg-warmWheat/60 hover:bg-warmWheat text-earthCharcoal px-8 py-4 rounded-full font-medium text-base border border-warmWheat transition-all flex items-center justify-center space-x-3">
+                <a href="#contact-line" class="w-full sm:w-auto bg-warmWheat/60 hover:bg-warmWheat text-earthCharcoal px-8 py-4 rounded-full font-medium text-base border border-warmWheat transition-all flex items-center justify-center space-x-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-terracotta">
                     <i class="fa-solid fa-envelope-open-text text-terracotta"></i>
                     <span>Contact & Collection</span>
                 </a>
@@ -297,14 +308,14 @@
                             Small-scale local orders in Dudley or potential partner enquiries? Reach out directly to Jodie to chat through what is possible.
                         </p>
                     </div>
-                    <a href="#contact-line" class="w-full bg-stoneBg hover:bg-earthCharcoal hover:text-stoneBg text-earthCharcoal border border-warmWheat text-sm font-medium py-3 rounded-xl transition-colors flex items-center justify-center space-x-2">
+                    <a href="#contact-line" class="w-full bg-stoneBg hover:bg-earthCharcoal hover:text-stoneBg text-earthCharcoal border border-warmWheat text-sm font-medium py-3 rounded-xl transition-colors flex items-center justify-center space-x-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-terracotta">
                         <span>Contact Options</span>
                     </a>
                 </div>
 
             </div>
 
-            <!-- Shared Home Kitchen Allergen Notice (moved below menu grid for cleaner top-of-page focus) -->
+            <!-- Shared Home Kitchen Allergen Notice (single instance below menu grid) -->
             <div id="allergen-notice" class="max-w-4xl mx-auto mt-12 rounded-2xl bg-cardBg/80 border border-warmWheat px-5 py-4 text-left" style="scroll-margin-top: 6rem;">
                 <div class="flex items-start gap-3">
                     <i class="fa-solid fa-circle-info text-terracotta mt-0.5 shrink-0"></i>
@@ -323,7 +334,7 @@
     </section>
 
     <!-- How It Works Section -->
-    <section id="howitworks" class="py-20 bg-earthCharcoal text-stoneBg relative overflow-hidden">
+    <section id="howitworks" class="py-20 bg-earthCharcoal text-stoneBg relative overflow-x-clip">
         <div class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
             <div class="text-center max-w-3xl mx-auto mb-16">
                 <span class="text-xs uppercase tracking-widest text-softGold font-bold block mb-2">Simple & Personal</span>
@@ -369,23 +380,23 @@
                         </p>
 
                         <div class="flex flex-col sm:flex-row flex-wrap items-center md:justify-start justify-center gap-3">
-                            <a href="https://wa.me/{{WHATSAPP_NUMBER}}?text=Hi%20Jodie,%20I'd%20like%20to%20reserve%20some%20bakes%20from%20your%20weekly%20menu!" target="_blank" class="w-full sm:w-auto bg-[#25D366] hover:bg-[#20ba5a] text-white px-6 py-3.5 rounded-full font-semibold text-sm sm:text-base shadow-lg transition-all flex items-center justify-center space-x-2.5">
+                            <a href="https://wa.me/{{WHATSAPP_NUMBER}}?text=Hi%20Jodie,%20I'd%20like%20to%20reserve%20some%20bakes%20from%20your%20weekly%20menu!" target="_blank" class="w-full sm:w-auto bg-[#25D366] hover:bg-[#20ba5a] text-white px-6 py-3.5 rounded-full font-semibold text-sm sm:text-base shadow-lg transition-all flex items-center justify-center space-x-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-softGold">
                                 <i class="fa-brands fa-whatsapp text-xl"></i>
                                 <span>WhatsApp Jodie ({{DISPLAY_PHONE}})</span>
                             </a>
-                            <button onclick="copyPhoneNumber()" class="w-full sm:w-auto bg-white/10 hover:bg-white/20 text-stoneBg border border-white/20 px-5 py-3.5 rounded-full font-medium text-sm transition-all flex items-center justify-center space-x-2">
+                            <button onclick="copyPhoneNumber()" class="w-full sm:w-auto bg-white/10 hover:bg-white/20 text-stoneBg border border-white/20 px-5 py-3.5 rounded-full font-medium text-sm transition-all flex items-center justify-center space-x-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-softGold">
                                 <i class="fa-solid fa-copy text-softGold"></i>
                                 <span>Copy Number</span>
                             </button>
-                            <a id="save-contact-link" href="jodies-artisan-bakery.vcf" download="jodies-artisan-bakery.vcf" onclick="downloadContactCard(event)" class="w-full sm:w-auto bg-terracotta/90 hover:bg-terracotta text-white px-5 py-3.5 rounded-full font-medium text-sm shadow transition-all flex items-center justify-center space-x-2">
+                            <a id="save-contact-link" href="jodies-artisan-bakery.vcf" download="jodies-artisan-bakery.vcf" onclick="downloadContactCard(event)" class="w-full sm:w-auto bg-terracotta/90 hover:bg-terracotta text-white px-5 py-3.5 rounded-full font-medium text-sm shadow transition-all flex items-center justify-center space-x-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-softGold">
                                 <i class="fa-solid fa-address-card"></i>
                                 <span>Save Contact (.vcf)</span>
                             </a>
-                            <button id="direct-email-btn" onclick="openDirectEmail()" class="hidden w-full sm:w-auto bg-white/10 hover:bg-white/20 text-stoneBg border border-white/20 px-5 py-3.5 rounded-full font-medium text-sm transition-all flex items-center justify-center space-x-2">
+                            <button id="direct-email-btn" onclick="openDirectEmail()" class="hidden w-full sm:w-auto bg-white/10 hover:bg-white/20 text-stoneBg border border-white/20 px-5 py-3.5 rounded-full font-medium text-sm transition-all flex items-center justify-center space-x-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-softGold">
                                 <i class="fa-solid fa-envelope text-softGold"></i>
                                 <span>Email Enquiry</span>
                             </button>
-                            <button id="copy-email-btn" onclick="copyContactEmail()" class="hidden w-full sm:w-auto bg-white/10 hover:bg-white/20 text-stoneBg border border-white/20 px-5 py-3.5 rounded-full font-medium text-sm transition-all flex items-center justify-center space-x-2">
+                            <button id="copy-email-btn" onclick="copyContactEmail()" class="hidden w-full sm:w-auto bg-white/10 hover:bg-white/20 text-stoneBg border border-white/20 px-5 py-3.5 rounded-full font-medium text-sm transition-all flex items-center justify-center space-x-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-softGold">
                                 <i class="fa-solid fa-copy text-sageGreen"></i>
                                 <span>Copy Email</span>
                             </button>
@@ -504,7 +515,7 @@
                     <h3 class="font-serif text-lg font-bold text-earthCharcoal">Your Bake Order</h3>
                     <p id="basket-saved-note" class="text-[11px] text-sageGreen font-medium hidden">Saved on this device until checkout or cleared</p>
                 </div>
-                <button onclick="toggleBasketModal(false)" class="text-earthCharcoal/60 hover:text-terracotta text-lg" aria-label="Close basket">
+                <button onclick="toggleBasketModal(false)" class="text-earthCharcoal/60 hover:text-terracotta text-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-terracotta rounded-full" aria-label="Close basket">
                     <i class="fa-solid fa-xmark"></i>
                 </button>
             </div>
@@ -512,7 +523,7 @@
             <div class="px-6 py-4 border-t border-warmWheat/60 bg-cardBg/40 space-y-3">
                 <div class="flex items-center justify-between gap-2 text-xs">
                     <label for="basket-pickup-day" class="text-earthCharcoal/75 font-medium shrink-0">Preferred day (optional):</label>
-                    <select id="basket-pickup-day" class="bg-stoneBg border border-warmWheat rounded-lg px-2.5 py-1.5 text-earthCharcoal text-xs focus:outline-none">
+                    <select id="basket-pickup-day" class="bg-stoneBg border border-warmWheat rounded-lg px-2.5 py-1.5 text-earthCharcoal text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-terracotta">
                         <option value="">Flexible (Tue–Thu collection)</option>
                         <option value="Tuesday">Tuesday</option>
                         <option value="Wednesday">Wednesday</option>
@@ -531,11 +542,11 @@
                     <strong class="block mb-0.5"><i class="fa-solid fa-van-shuttle mr-1"></i>Ordering currently paused</strong>
                     <span id="basket-paused-text">We are currently away and not taking orders right now. Feel free to browse the menu!</span>
                 </div>
-                <button onclick="sendBasketViaWhatsApp()" class="w-full bg-[#25D366] hover:bg-[#20ba5a] text-white py-3.5 rounded-full font-semibold text-sm shadow-md flex items-center justify-center space-x-2">
+                <button onclick="sendBasketViaWhatsApp()" class="w-full bg-[#25D366] hover:bg-[#20ba5a] text-white py-3.5 rounded-full font-semibold text-sm shadow-md flex items-center justify-center space-x-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-terracotta">
                     <i class="fa-brands fa-whatsapp text-lg"></i>
                     <span>Send Order via WhatsApp</span>
                 </button>
-                <button id="basket-email-btn" onclick="sendBasketViaEmail()" class="hidden w-full bg-terracotta hover:bg-terracotta/90 text-white py-3.5 rounded-full font-semibold text-sm shadow-md transition-colors flex items-center justify-center space-x-2">
+                <button id="basket-email-btn" onclick="sendBasketViaEmail()" class="hidden w-full bg-terracotta hover:bg-terracotta/90 text-white py-3.5 rounded-full font-semibold text-sm shadow-md transition-colors flex items-center justify-center space-x-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-earthCharcoal">
                     <i class="fa-solid fa-envelope text-sm"></i>
                     <span>Send Order via Email</span>
                 </button>
