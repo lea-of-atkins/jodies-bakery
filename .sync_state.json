@@ -2,10 +2,10 @@
   "allergens_sha256": "ba7e58f3b1e23baae80aae738b92841a2d3846147691f2b783682cc0abc41414",
   "config_sha256": "c2a09f9dee2ccec85a6dcea46a6aba55b99a1b0828c5c932d436a6221a5d0c35",
   "index_exists": true,
-  "menu_csv_sha256": "65fd8d19af3024a51f0a8d2dec243b80be95239eb02aa0c01ca82a8dee6ce2df",
+  "menu_csv_sha256": "b57c8ee70e47e82bd53412178d891633f122ee96e0c5d3386ab6563d19e9b39c",
   "menu_source": "data/menu_enriched.csv",
   "pdf_exists": true,
   "photos_fp": "ad70dce97071aab6c1f433c933e24761147b61e69dd138f44a447a109c76d6ee",
-  "script_sha256": "f901f76a404b5855ceed484da4d6c5bfa9f5372a33e07e983b41bc8b1b279650",
+  "script_sha256": "44fd7923c6637d83a22d59a3786e05f21c17d13536369fa99fa363dfa028b593",
   "template_sha256": "e3e7837dff5b5b06d919761c160b57318c8231ce55bf772694710c257bb71651"
 }
