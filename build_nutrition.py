@@ -1,5 +1,17 @@
 #!/usr/bin/env python3
-"""Offline nutrition, friendly-ingredient, and allergen builder for Jodie's Bakery."""
+"""Offline nutrition, top-level ingredient, and allergen builder for Jodie's Bakery.
+
+Contract:
+- Bake_Recipes:
+    * Column A (index 0): Ingredient name (sole source of display Ingredients) + metadata rows.
+    * Columns D onward (index 3+): Dynamic recipe columns (ignores non-product trailing columns).
+    * Numeric cell > 0 includes that row's Column A ingredient at that gram weight.
+- Raw_Ingredients:
+    * Column A (index 0): Ingredient lookup key (cross-referenced to Bake_Recipes Col A).
+    * Column M (index 12): Explicitly ignored.
+    * Columns N–U (indices 13–20): Per-100g nutritional data (header-matched with fixed-index fallback).
+    * Column V (index 21): Allergens (header-matched with fixed-index fallback).
+"""
 
 from __future__ import annotations
 
@@ -27,6 +39,16 @@ NON_FOOD_KEYS = {
     "unit weight",
 }
 
+IGNORED_RECIPE_HEADERS = {
+    "ingredients",
+    "sub ingredients",
+    "sub-ingredients",
+    "notes",
+    "allergens",
+    "total",
+    "subtotal",
+}
+
 PRODUCT_ALIASES = {
     "brownies (blackbean & chickpea)": "brownies (black bean and chickpea)",
     "brownies (blackbean and chickpea)": "brownies (black bean and chickpea)",
@@ -52,6 +74,20 @@ ALLERGEN_LABELS = {
     "molluscs": "Molluscs",
 }
 
+# Fixed Excel column index fallbacks (0-based): M=12 (ignored), N=13..U=20, V=21
+COL_IGNORED_M = 12
+FIXED_RAW_INDICES = {
+    "kcal": 13,       # N
+    "fat": 14,        # O
+    "saturates": 15,  # P
+    "carbs": 16,      # Q
+    "sugars": 17,     # R
+    "fibre": 18,      # S
+    "protein": 19,    # T
+    "salt": 20,       # U
+    "allergens": 21,  # V
+}
+
 _NESTED_BRACKETS_RE = re.compile(r"\s*[\(\[][^)\]]*[\)\]]")
 _MULTI_SPACE_RE = re.compile(r"\s+")
 _NUM_RE = re.compile(r"-?\d+(?:\.\d+)?")
@@ -67,7 +103,7 @@ def norm_product(val: Any) -> str:
 
 
 def clean_display_ingredient(val: Any) -> str:
-    """Keep top-level ingredient name only; strip nested sub-ingredient expansions."""
+    """Keep top-level ingredient name only; strip any nested bracketed notes."""
     cleaned = _NESTED_BRACKETS_RE.sub("", str(val or ""))
     return _MULTI_SPACE_RE.sub(" ", cleaned).strip(" ,;")
 
@@ -95,6 +131,12 @@ def find_sheet(wb: openpyxl.Workbook, preferred: str, fallbacks: list[str]) -> s
     return None
 
 
+def _get_cell(row: tuple[Any, ...], idx: int | None) -> Any:
+    if idx is None or idx == COL_IGNORED_M or idx >= len(row):
+        return None
+    return row[idx]
+
+
 def load_ingredients_tab(wb: openpyxl.Workbook, sheet_name: str) -> dict[str, dict[str, Any]]:
     ws = wb[sheet_name]
     rows = list(ws.iter_rows(values_only=True))
@@ -108,11 +150,14 @@ def load_ingredients_tab(wb: openpyxl.Workbook, sheet_name: str) -> dict[str, di
     col: dict[str, int] = {}
     for i, r in enumerate(rows[:15]):
         headers = [norm(h) for h in r]
-        candidate = {h: idx for idx, h in enumerate(headers) if h}
+        candidate = {h: idx for idx, h in enumerate(headers) if h and idx != COL_IGNORED_M}
         has_master = any(a in candidate for a in name_aliases)
         has_macro = any(
             k in candidate
-            for k in ("energy kcal", "kcal_100g", "protein g", "protein_g_100g", "carbohydrate g", "carbs_g_100g")
+            for k in (
+                "energy kcal", "kcal_100g", "protein g", "protein_g_100g",
+                "carbohydrate g", "carbs_g_100g", "fat g", "salt g",
+            )
         )
         if has_master and has_macro:
             header_idx = i
@@ -120,56 +165,39 @@ def load_ingredients_tab(wb: openpyxl.Workbook, sheet_name: str) -> dict[str, di
             break
 
     if header_idx is None:
-        for i, r in enumerate(rows[:15]):
-            headers = [norm(h) for h in r]
-            candidate = {h: idx for idx, h in enumerate(headers) if h}
-            if any(a in candidate for a in name_aliases):
-                header_idx = i
-                col = candidate
-                break
+        header_idx = 0
+        col = {}
 
-    if header_idx is None:
-        raise ValueError(f"Could not find header row with Ingredient Name in '{sheet_name}'")
-
-    def pick(*names: str) -> int | None:
+    def pick_or_fallback(fallback_key: str, *names: str) -> int:
         for n in names:
             key = norm(n)
-            if key in col:
+            if key in col and col[key] != COL_IGNORED_M:
                 return col[key]
-        return None
+        return FIXED_RAW_INDICES[fallback_key]
 
-    idx_name = pick(*name_aliases)
-    idx_id = pick("ingredient_id", "id", "code")
-    idx_friendly = pick("ingredients", "friendly_name", "friendly name", "display_name", "customer_name")
-    idx_kcal = pick("energy kcal", "kcal_100g", "kcal/100g", "calories_100g", "kcal")
-    idx_fat = pick("fat g", "fat_g_100g", "fat_100g", "fat")
-    idx_sat = pick("of which saturates g", "saturates_g_100g", "saturates")
-    idx_carb = pick("carbohydrate g", "carbs_g_100g", "carbohydrates_100g", "carbs_100g", "carbs")
-    idx_sugars = pick("of which sugars g", "sugars_g_100g", "sugars")
-    idx_fibre = pick("fibre g", "fiber g", "fibre_g_100g", "fibre")
-    idx_pro = pick("protein g", "protein_g_100g", "protein_100g", "protein")
-    idx_salt = pick("salt g", "salt_g_100g", "salt")
-    idx_allergens = pick("allergens", "allergen_codes", "allergen")
+    idx_name = 0  # Always Column A
+    idx_id = col.get("ingredient_id") or col.get("id") or col.get("code")
+    idx_kcal = pick_or_fallback("kcal", "energy kcal", "kcal_100g", "kcal/100g", "calories_100g", "kcal")
+    idx_fat = pick_or_fallback("fat", "fat g", "fat_g_100g", "fat_100g", "fat")
+    idx_sat = pick_or_fallback("saturates", "of which saturates g", "saturates_g_100g", "saturates")
+    idx_carb = pick_or_fallback("carbs", "carbohydrate g", "carbs_g_100g", "carbohydrates_100g", "carbs_100g", "carbs")
+    idx_sugars = pick_or_fallback("sugars", "of which sugars g", "sugars_g_100g", "sugars")
+    idx_fibre = pick_or_fallback("fibre", "fibre g", "fiber g", "fibre_g_100g", "fibre")
+    idx_pro = pick_or_fallback("protein", "protein g", "protein_g_100g", "protein_100g", "protein")
+    idx_salt = pick_or_fallback("salt", "salt g", "salt_g_100g", "salt")
+    idx_allergens = pick_or_fallback("allergens", "allergens", "allergen_codes", "allergen")
 
     lookup: dict[str, dict[str, Any]] = {}
     for r in rows[header_idx + 1:]:
-        raw_name = r[idx_name] if idx_name is not None and idx_name < len(r) else None
+        raw_name = _get_cell(r, idx_name)
         if not raw_name or is_non_food(str(raw_name)):
             continue
 
         key = norm(raw_name)
-        raw_friendly = (
-            r[idx_friendly]
-            if idx_friendly is not None and idx_friendly < len(r) and r[idx_friendly]
-            else raw_name
-        )
-        friendly = clean_display_ingredient(raw_friendly) or str(raw_name).strip()
+        if key in name_aliases:
+            continue
 
-        allergens_raw = (
-            str(r[idx_allergens]).strip()
-            if idx_allergens is not None and idx_allergens < len(r) and r[idx_allergens]
-            else ""
-        )
+        allergens_raw = str(_get_cell(r, idx_allergens) or "").strip()
         allergens = {
             norm(a).replace(" ", "_")
             for a in re.split(r"[,;|]", allergens_raw)
@@ -177,17 +205,16 @@ def load_ingredients_tab(wb: openpyxl.Workbook, sheet_name: str) -> dict[str, di
         }
 
         entry = {
-            "id": str(r[idx_id]).strip() if idx_id is not None and idx_id < len(r) and r[idx_id] else "",
+            "id": str(_get_cell(r, idx_id) or "").strip() if idx_id is not None else "",
             "raw_name": str(raw_name).strip(),
-            "friendly_name": friendly,
-            "kcal_100g": to_float(r[idx_kcal]) if idx_kcal is not None and idx_kcal < len(r) else None,
-            "fat_g_100g": to_float(r[idx_fat]) if idx_fat is not None and idx_fat < len(r) else None,
-            "saturates_g_100g": to_float(r[idx_sat]) if idx_sat is not None and idx_sat < len(r) else None,
-            "carbs_g_100g": to_float(r[idx_carb]) if idx_carb is not None and idx_carb < len(r) else None,
-            "sugars_g_100g": to_float(r[idx_sugars]) if idx_sugars is not None and idx_sugars < len(r) else None,
-            "fibre_g_100g": to_float(r[idx_fibre]) if idx_fibre is not None and idx_fibre < len(r) else None,
-            "protein_g_100g": to_float(r[idx_pro]) if idx_pro is not None and idx_pro < len(r) else None,
-            "salt_g_100g": to_float(r[idx_salt]) if idx_salt is not None and idx_salt < len(r) else None,
+            "kcal_100g": to_float(_get_cell(r, idx_kcal)),
+            "fat_g_100g": to_float(_get_cell(r, idx_fat)),
+            "saturates_g_100g": to_float(_get_cell(r, idx_sat)),
+            "carbs_g_100g": to_float(_get_cell(r, idx_carb)),
+            "sugars_g_100g": to_float(_get_cell(r, idx_sugars)),
+            "fibre_g_100g": to_float(_get_cell(r, idx_fibre)),
+            "protein_g_100g": to_float(_get_cell(r, idx_pro)),
+            "salt_g_100g": to_float(_get_cell(r, idx_salt)),
             "allergens": allergens,
         }
         lookup[key] = entry
@@ -213,8 +240,12 @@ def load_recipes_matrix(wb: openpyxl.Workbook, sheet_name: str) -> dict[str, dic
     prod_row = rows[prod_row_idx]
     product_cols: dict[int, str] = {}
     for col_idx, cell in enumerate(prod_row):
-        if col_idx >= 3 and cell and str(cell).strip():
-            product_cols[col_idx] = str(cell).strip()
+        if col_idx < 3 or not cell:
+            continue
+        header_text = str(cell).strip()
+        if not header_text or norm(header_text) in IGNORED_RECIPE_HEADERS:
+            continue
+        product_cols[col_idx] = header_text
 
     recipes: dict[str, dict[str, Any]] = {
         norm_product(name): {
@@ -324,23 +355,24 @@ def main() -> None:
         }
         missing_items: list[str] = []
         partial_ingredients: set[str] = set()
-        friendly_list: list[str] = []
-        seen_friendly: set[str] = set()
+        display_ingredients: list[str] = []
+        seen_display: set[str] = set()
         allergens: set[str] = set()
 
         for ing_ref, grams in rec["items"]:
+            # Display list comes strictly from Bake_Recipes Column A (never Raw_Ingredients Col M)
+            disp_name = clean_display_ingredient(ing_ref)
+            dkey = norm(disp_name)
+            if dkey and dkey not in seen_display:
+                seen_display.add(dkey)
+                display_ingredients.append(disp_name)
+
             info = ing_lookup.get(norm(ing_ref))
             if not info:
-                warnings.append(f"[{name}] Missing ingredient in Raw_Ingredients: '{ing_ref}'")
+                warnings.append(f"[{name}] Missing ingredient in Raw_Ingredients Col A: '{ing_ref}'")
                 missing_items.append(f"{ing_ref} (row)")
                 partial_ingredients.add(ing_ref)
                 continue
-
-            fname = info["friendly_name"]
-            fkey = norm(fname)
-            if fkey and fkey not in seen_friendly:
-                seen_friendly.add(fkey)
-                friendly_list.append(fname)
 
             allergens.update(info["allergens"])
             total_g += grams
@@ -376,7 +408,7 @@ def main() -> None:
                 totals["salt"] += (grams / 100.0) * info["salt_g_100g"]
                 salt_counted_g += grams
 
-        menu_df.at[idx, "Ingredients"] = ", ".join(friendly_list)
+        menu_df.at[idx, "Ingredients"] = ", ".join(display_ingredients)
 
         unit_g = rec["unit_weight_g"]
         menu_df.at[idx, "Unit_Weight_g"] = str(unit_g or "")
@@ -427,7 +459,7 @@ def main() -> None:
         )
 
     print("\n=== SUMMARY ===")
-    print(menu_df[[c for c in ["Name", "Unit_Note", "Macros"] if c in menu_df.columns]].to_string(index=False))
+    print(menu_df[[c for c in ["Name", "Unit_Note", "Macros", "Allergen_Labels"] if c in menu_df.columns]].to_string(index=False))
 
     if warnings:
         print("\n=== WARNINGS ===")
