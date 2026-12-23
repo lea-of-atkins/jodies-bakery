@@ -2,7 +2,7 @@
   "allergens_sha256": "5f2331d90dd46fdb478e43eaa66adc07450164cfa58ca31066bc5ed6d1ebfd84",
   "config_sha256": "c2a09f9dee2ccec85a6dcea46a6aba55b99a1b0828c5c932d436a6221a5d0c35",
   "index_exists": true,
-  "menu_csv_sha256": "08356e7efbfa564e3e26bb8b85c2e7ad83e1708ecd1e1967329a3361ff5e5d97",
+  "menu_csv_sha256": "5186a64f990d6791dba56dc7fb09dfcb287012928b2e2c2dd8090d525f49fecd",
   "menu_source": "data/menu_enriched.csv",
   "pdf_exists": true,
   "photos_fp": "5993a723d339c33a5f2ec39252c6645d809937bb5aa12b8ba4e93b1e5897b5a9",
